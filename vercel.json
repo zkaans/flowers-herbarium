@@ -1,0 +1,15 @@
+{
+  "functions": {
+    "api/render.js": {
+      "includeFiles": "index.html"
+    }
+  },
+  "rewrites": [
+    { "source": "/", "destination": "/api/render" },
+    { "source": "/bouquet", "destination": "/api/render" },
+    { "source": "/peony", "destination": "/api/render" },
+    { "source": "/lily", "destination": "/api/render" },
+    { "source": "/anastasia", "destination": "/api/render" },
+    { "source": "/tulip", "destination": "/api/render" }
+  ]
+}

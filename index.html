@@ -3,9 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Herbarium — 3D Botanik Sergisi</title>
-<meta name="description" content="Prosedürel 3D WebGL çiçek koleksiyonu: Karışık Buket, Şakayık, Zambak, Anastasia ve Lale.">
+<title>Herbarium</title>
+<meta name="description" content="Paeonia · Lilium · Chrysanthemum · Tulipa">
 <meta name="theme-color" content="#000000">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Herbarium">
+<meta property="og:title" content="Herbarium">
+<meta property="og:description" content="Paeonia · Lilium · Chrysanthemum · Tulipa">
+<meta property="og:image" content="https://flowers-herbarium.vercel.app/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Herbarium">
+<meta name="twitter:description" content="Paeonia · Lilium · Chrysanthemum · Tulipa">
+<meta name="twitter:image" content="https://flowers-herbarium.vercel.app/og.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=Jost:wght@400;500&display=swap" rel="stylesheet">
@@ -247,11 +259,11 @@
 <script>
 (() => {
   const SCENES = [
-    { id: 'bouquet', name: 'Buket', title: 'Karışık Buket', latin: 'Paeonia · Lilium · Chrysanthemum · Tulipa', src: 'scenes/bouquet.html' },
-    { id: 'peony', name: 'Şakayık', title: 'Şakayık', latin: 'Paeonia lactiflora', src: 'scenes/peony.html' },
-    { id: 'lily', name: 'Zambak', title: 'Zambak', latin: 'Lilium orientalis', src: 'scenes/lily.html' },
-    { id: 'anastasia', name: 'Anastasia', title: 'Anastasia', latin: "Chrysanthemum 'Anastasia'", src: 'scenes/anastasia.html' },
-    { id: 'tulip', name: 'Lale', title: 'Lale', latin: 'Tulipa gesneriana', src: 'scenes/tulip.html' },
+    { id: 'bouquet', name: 'Buket', title: 'Karışık Buket', latin: 'Paeonia · Lilium · Chrysanthemum · Tulipa', src: '/scenes/bouquet.html' },
+    { id: 'peony', name: 'Şakayık', title: 'Şakayık', latin: 'Paeonia lactiflora', src: '/scenes/peony.html' },
+    { id: 'lily', name: 'Zambak', title: 'Zambak', latin: 'Lilium orientalis', src: '/scenes/lily.html' },
+    { id: 'anastasia', name: 'Anastasia', title: 'Anastasia', latin: "Chrysanthemum 'Anastasia'", src: '/scenes/anastasia.html' },
+    { id: 'tulip', name: 'Lale', title: 'Lale', latin: 'Tulipa gesneriana', src: '/scenes/tulip.html' },
   ];
 
   const WINDS = [1, 1.8, 0.4];
@@ -306,13 +318,14 @@
     specName.textContent = s.title;
     specLatin.textContent = s.latin;
     giftFlowerLabel.textContent = s.title;
-    document.title = `${s.title} — Herbarium`;
+    document.title = 'Herbarium';
     stage.classList.remove('ready');
     stage.src = s.src;
-    if (pushUrl) {
+    if (pushUrl && location.protocol.startsWith('http')) {
       const url = new URL(location.href);
+      url.pathname = s.id === 'bouquet' ? '/' : `/${s.id}`;
       url.searchParams.delete('flower');
-      url.hash = s.id;
+      url.hash = '';
       history.replaceState(null, '', url);
     }
   }
@@ -363,7 +376,13 @@
     e.preventDefault();
     const url = new URL(location.href);
     url.hash = '';
-    url.searchParams.set('flower', SCENES[activeIdx].id);
+    const id = SCENES[activeIdx].id;
+    if (location.protocol.startsWith('http')) {
+      url.pathname = id === 'bouquet' ? '/' : `/${id}`;
+      url.searchParams.delete('flower');
+    } else {
+      url.searchParams.set('flower', id);
+    }
     const note = noteInput.value.trim();
     const from = fromInput.value.trim();
     if (note) url.searchParams.set('note', note); else url.searchParams.delete('note');
@@ -408,7 +427,8 @@
 
   // Initial deep-link + gift note check
   const params = new URLSearchParams(location.search);
-  const targetId = (params.get('flower') || location.hash.replace('#', '')).toLowerCase();
+  const pathSeg = location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+  const targetId = (params.get('flower') || pathSeg || location.hash.replace('#', '')).toLowerCase();
   const initialIdx = Math.max(0, SCENES.findIndex(s => s.id === targetId));
   const incomingNote = params.get('note');
   if (incomingNote) {
