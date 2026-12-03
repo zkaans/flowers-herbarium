@@ -360,7 +360,7 @@ void main(){
     }
     envSpill = clamp(envSpill * 0.45, 0.0, 1.0);
     float cd = length(aPos - uCursor);
-    float curL = exp(-cd * cd * 2.2) * uCurAmt;
+    float curL = exp(-cd * cd * 2.8) * uCurAmt;
     float detail = 0.42 + 0.58 * luma;
     if (uMode < 1.5) {
       // Hybrid Night Lantern: dark twilight ambient + rich amber 3D core radiating into flower's own color
@@ -368,20 +368,20 @@ void main(){
       vec3 litPetal = c * (0.88 * subSurf * pulse);
       vec3 coreCol = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.78, 0.26), coreHot) * (0.55 + 0.45 * detail);
       vec3 petalCol = mix(ambPetal + litPetal, coreCol * (1.08 * pulse), coreHot * 0.74 * (1.0 - 0.55 * uIsLine));
-      petalCol += (c * 0.55 + vec3(0.30, 0.16, 0.04)) * curL * 0.72;
-      vec3 leafCol = c * vec3(0.14, 0.22, 0.30) + c * vec3(1.18, 0.84, 0.52) * (envSpill * 0.58 * pulse + curL * 0.80);
+      petalCol += (c * 0.45 + vec3(0.24, 0.13, 0.03)) * curL * 0.34;
+      vec3 leafCol = c * vec3(0.14, 0.22, 0.30) + c * vec3(1.18, 0.84, 0.52) * (envSpill * 0.58 * pulse + curL * 0.36);
       c = mix(petalCol, leafCol, isLeaf);
       if (uIsLine > 0.5) c *= 0.65;
     } else {
       // Bioluminescent Night Lantern: dark UV abyss + coral-gold 3D core mixed cleanly into electric cyan-violet petals
-      vec3 leafCol = vec3(0.01, 0.08, 0.15) * (0.35 + 0.95 * luma) + vec3(0.06, 0.26, 0.42) * (envSpill * 0.62 * pulse + curL * 0.85);
+      vec3 leafCol = vec3(0.01, 0.08, 0.15) * (0.35 + 0.95 * luma) + vec3(0.06, 0.26, 0.42) * (envSpill * 0.62 * pulse + curL * 0.38);
       vec3 ambBio = vec3(0.05, 0.02, 0.18) * (0.45 + 0.75 * luma);
       vec3 midBio = vec3(0.16, 0.32, 0.94);
       vec3 rimBio = vec3(0.32, 0.84, 1.00);
       vec3 radBio = ambBio + mix(midBio, rimBio, smoothstep(0.45, 0.95, luma)) * (0.24 + 0.78 * subSurf) * detail * pulse;
       vec3 coreBio = mix(vec3(1.0, 0.22, 0.38), vec3(1.0, 0.76, 0.20), coreHot) * (0.55 + 0.55 * detail) * pulse;
       vec3 petalCol = mix(radBio, coreBio, coreHot * 0.86 * (1.0 - 0.55 * uIsLine));
-      petalCol += vec3(0.24, 0.74, 1.0) * curL * 0.65;
+      petalCol += vec3(0.24, 0.74, 1.0) * curL * 0.30;
       c = mix(petalCol, leafCol, isLeaf);
       if (uIsLine > 0.5) c = mix(c, vec3(0.24, 0.66, 0.96), 0.28) * 0.72;
     }
