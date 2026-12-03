@@ -472,8 +472,8 @@
   }
   selectScene(initialIdx, false);
 
-  // Device orientation (gyroscope) bridge for mobile tilt
-  let motionStarted = false, baseG = null, baseB = null;
+  /* Device orientation (gyroscope) bridge for mobile tilt */
+  let motionStarted = false, baseG = null, baseB = null, iosGate = null;
   function onOrient(e) {
     if (e.gamma == null || e.beta == null) return;
     const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
@@ -487,6 +487,7 @@
   }
   function startMotion() {
     if (motionStarted || !('DeviceOrientationEvent' in window)) return;
+    if (iosGate) { iosGate.remove(); iosGate = null; }
     if (typeof DeviceOrientationEvent.requestPermission === 'function') {
       DeviceOrientationEvent.requestPermission().then(res => {
         if (res === 'granted') { motionStarted = true; addEventListener('deviceorientation', onOrient); }
@@ -496,10 +497,15 @@
       addEventListener('deviceorientation', onOrient);
     }
   }
-  if ('DeviceOrientationEvent' in window && typeof DeviceOrientationEvent.requestPermission !== 'function') {
+  if ('DeviceOrientationEvent' in window && typeof DeviceOrientationEvent.requestPermission === 'function') {
+    // iOS Safari requires a top-level click/touchend gesture (pointerdown or iframe taps are ignored)
+    iosGate = document.createElement('div');
+    iosGate.style.cssText = 'position:fixed;inset:0;z-index:5;background:transparent;touch-action:none;';
+    document.body.appendChild(iosGate);
+    iosGate.addEventListener('click', startMotion, { once: true });
+    addEventListener('click', startMotion, { capture: true, once: true });
+  } else if ('DeviceOrientationEvent' in window) {
     startMotion();
-  } else {
-    addEventListener('pointerdown', startMotion, { once: true });
   }
 })();
 </script>
