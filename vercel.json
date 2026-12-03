@@ -10,6 +10,7 @@
     { "source": "/peony", "destination": "/api/render" },
     { "source": "/lily", "destination": "/api/render" },
     { "source": "/anastasia", "destination": "/api/render" },
-    { "source": "/tulip", "destination": "/api/render" }
+    { "source": "/tulip", "destination": "/api/render" },
+    { "source": "/rose", "destination": "/api/render" }
   ]
 }
