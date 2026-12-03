@@ -242,6 +242,9 @@
       <svg id="iconPause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
       <svg id="iconPlay" viewBox="0 0 24 24" style="display:none"><polygon points="6 4 20 12 6 20 6 4"/></svg>
     </button>
+    <button class="icon-btn" id="btnReplay" aria-label="Açılış animasyonunu tekrar oynat" title="Tekrar aç (R)">
+      <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>
+    </button>
     <button class="icon-btn" id="btnGlow" data-glow="natural" aria-label="Işık modu: Doğal" title="Işık modu: Doğal / Biyo / Kapalı (G)" aria-pressed="true">
       <svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/></svg>
       <span class="glow-dot" aria-hidden="true"></span>
@@ -289,6 +292,7 @@
   const specName = document.getElementById('specName');
   const specLatin = document.getElementById('specLatin');
   const btnPause = document.getElementById('btnPause');
+  const btnReplay = document.getElementById('btnReplay');
   const iconPause = document.getElementById('iconPause');
   const iconPlay = document.getElementById('iconPlay');
   const btnGlow = document.getElementById('btnGlow');
@@ -388,8 +392,14 @@
     }
   }
 
+  function replayBloom() {
+    if (paused) togglePause();
+    postToStage({ type: 'replay' });
+  }
+
   updateGlowBtn();
   btnPause.addEventListener('click', togglePause);
+  btnReplay.addEventListener('click', replayBloom);
   btnGlow.addEventListener('click', cycleGlow);
   btnWind.addEventListener('click', cycleWind);
   btnHide.addEventListener('click', toggleUI);
@@ -433,6 +443,7 @@
   function handleKey(key) {
     if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
     if (key === ' ') togglePause();
+    else if (key === 'r' || key === 'R') replayBloom();
     else if (key === 'g' || key === 'G') cycleGlow();
     else if (key === 'h' || key === 'H') toggleUI();
     else if (key === 'ArrowRight') selectScene(activeIdx + 1);

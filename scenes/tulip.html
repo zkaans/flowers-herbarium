@@ -34,7 +34,9 @@ const LIGHT = norm([-0.34, 0.56, 0.76]);
 const Z3 = [0, 0, 0];
 const PTS = [], HAIR = [], CONN = [];
 const surfSamples = [];
-function put(arr, p, c, v, seed, flag) { arr.push(p[0], p[1], p[2], c[0], c[1], c[2], v[0], v[1], v[2], seed, flag); }
+function put(arr, p, c, v, seed, flag, closed = p, bStart = 0, bSpan = 0.08) {
+  arr.push(p[0], p[1], p[2], c[0], c[1], c[2], v[0], v[1], v[2], seed, flag, closed[0], closed[1], closed[2], bStart, bSpan);
+}
 
 function frame(center, axis) {
   const Z = norm(axis);
@@ -104,10 +106,12 @@ const C = {
   leafD: [0.16, 0.38, 0.14], leafL: [0.42, 0.68, 0.22], leafEdge: [0.54, 0.78, 0.30],
 };
 
-function addTepal(fr, o, mode, nPts, nHair) {
-  const S = mode === 'leaf' ? tepalSurface(o) : tulipSurface(o), e = 0.005;
-  const P = [0, 0, 0], Pu = [0, 0, 0], Pv = [0, 0, 0];
+function addTepal(fr, o, mode, nPts, nHair, closedO = null, bStart = 0.35, bSpan = 0.20) {
+  const S = mode === 'leaf' ? tepalSurface(o) : tulipSurface(o);
+  const SC = closedO ? (mode === 'leaf' ? tepalSurface(closedO) : tulipSurface(closedO)) : null;
+  const e = 0.005, P = [0, 0, 0], Pc = [0, 0, 0], Pu = [0, 0, 0], Pv = [0, 0, 0];
   const mixTo = (dst, tgt, t) => { dst[0] += (tgt[0] - dst[0]) * t; dst[1] += (tgt[1] - dst[1]) * t; dst[2] += (tgt[2] - dst[2]) * t; };
+  const originW = fr.pt([0, 0, 0]);
   for (let i = 0; i < nPts; i++) {
     const u = Math.pow(rand(), 0.78), v = rnd(-1, 1), av = Math.abs(v);
     S.pos(u, v, P);
@@ -122,6 +126,8 @@ function addTepal(fr, o, mode, nPts, nHair) {
     if (nx * ni[0] + ny * ni[1] + nz * ni[2] < 0) { nx = -nx; ny = -ny; nz = -nz; }
     let n = fr.dir([nx, ny, nz]);
     const W = fr.pt(P);
+    const Wc = SC ? fr.pt(SC.pos(u, v, Pc)) : originW;
+    const pStart = SC ? bStart + u * 0.03 : bStart + u * 0.08;
     const front = n[2] > 0; if (!front) { n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2]; }
     const edge = Math.max(smooth(0.86, 1.0, u), smooth(0.88, 1.0, av) * 0.75);
     const sheen = 0.5 + 0.5 * Math.sin(v * 22 + 0.3 * Math.sin(u * 8));
@@ -148,7 +154,7 @@ function addTepal(fr, o, mode, nPts, nHair) {
     const rimGlow = mode !== 'leaf' ? edge * 0.16 : edge * 0.10;
     const sh = (0.34 + 0.74 * diff + rimGlow) * ao * (0.93 + 0.14 * rand());
     c[0] = Math.min(1, c[0] * sh); c[1] = Math.min(1, c[1] * sh); c[2] = Math.min(1, c[2] * sh);
-    put(PTS, W, c, Z3, rand(), 0);
+    put(PTS, W, c, Z3, rand(), 0, Wc, pStart, bSpan);
     if (i % 16 === 0) surfSamples.push(W);
   }
   const baseH = mode === 'leaf' ? [0.42, 0.68, 0.24] : mode === 'blush' ? [0.98, 0.84, 0.88] : [0.98, 0.38, 0.32];
@@ -158,12 +164,14 @@ function addTepal(fr, o, mode, nPts, nHair) {
     const P0 = S.pos(u, v), Q = S.pos(Math.min(1, u + 0.04), v * 1.08);
     const d = norm([Q[0] - P0[0] + rnd(-.22, .22), Q[1] - P0[1] + rnd(-.22, .22), Q[2] - P0[2] + rnd(-.18, .28)]);
     const len = o.L * rnd(0.010, 0.022) * (mode === 'leaf' ? 0.55 : 1);
-    const W = fr.pt(P0), V = fr.dir(d).map(x => x * len), seed = rand();
-    put(HAIR, W, baseH, V, seed, 0); put(HAIR, W, tipH, V, seed, 1);
+    const W = fr.pt(P0), Wc = SC ? fr.pt(SC.pos(u, v)) : originW;
+    const V = fr.dir(d).map(x => x * len), seed = rand();
+    put(HAIR, W, baseH, V, seed, 0, Wc, bStart + 0.03, bSpan); put(HAIR, W, tipH, V, seed, 1, Wc, bStart + 0.03, bSpan);
   }
 }
 
-function addTulipCore(fr, L) {
+function addTulipCore(fr, L, bBase = 0.54) {
+  const c0 = fr.pt([0, 0, 0.04 * L]);
   for (let i = 0; i < 6; i++) {
     const a = i * TAU / 6 + rnd(-0.1, 0.1), ca = Math.cos(a), sa = Math.sin(a);
     const len = L * rnd(0.42, 0.50), r0 = 0.065 * L;
@@ -171,7 +179,7 @@ function addTulipCore(fr, L) {
       const t = rand(), r = r0 + 0.03 * L * Math.sin(t * Math.PI), z = 0.05 * L + len * t;
       const p = [ca * r + rnd(-0.008, 0.008) * L, sa * r + rnd(-0.008, 0.008) * L, z];
       const c = t > 0.62 ? mix3([0.14, 0.08, 0.22], [0.88, 0.68, 0.16], rand()) : [0.76, 0.72, 0.34];
-      put(PTS, fr.pt(p), c, Z3, rand(), 0);
+      put(PTS, fr.pt(p), c, Z3, rand(), 0, c0, bBase + t * 0.04, -0.22);
     }
   }
   for (let k = 0; k < 1400; k++) {
@@ -179,28 +187,31 @@ function addTulipCore(fr, L) {
     const rad = 0.042 * L * tri * (0.7 + 0.45 * smooth(0.75, 1.0, s));
     const p = [rad * Math.cos(th), rad * Math.sin(th), 0.04 * L + s * 0.48 * L];
     const c = mix3([0.48, 0.64, 0.24], [0.92, 0.88, 0.44], smooth(0.65, 1.0, s));
-    put(PTS, fr.pt(p), c, Z3, rand(), 0);
+    put(PTS, fr.pt(p), c, Z3, rand(), 0, c0, bBase, -0.22);
   }
 }
 
 function addTulip(center, axis, L, opts = {}) {
   const fr = frame(center, axis), base = rnd(0, TAU), bud = !!opts.bud;
   const mode = opts.mode || 'red', nPts = bud ? 4200 : 10800, nHair = bud ? 30 : 70;
+  const bBase = opts.bStart ?? 0.44;
   for (let k = 0; k < 2; k++) for (let i = 0; i < 3; i++) {
     const az = base + i * TAU / 3 + (k ? TAU / 6 : 0) + rnd(-0.04, 0.04);
-    addTepal(fr, {
+    const o = {
       L: L * (k ? rnd(0.95, 1.01) : rnd(0.98, 1.03)),
       az,
       arc: bud ? rnd(0.76, 0.84) : rnd(0.82, 0.92),
       open: bud ? 0.04 : (k ? rnd(0.24, 0.30) : rnd(0.34, 0.42)),
       layer: k ? 0 : 1,
       tw: rnd(-0.06, 0.06),
-    }, mode, nPts, nHair);
+    };
+    const closedO = { ...o, L: o.L * 0.78, arc: 0.72, open: 0.02 };
+    addTepal(fr, o, mode, nPts, nHair, closedO, bBase + k * 0.08, -0.26);
   }
-  if (!bud) addTulipCore(fr, L);
+  if (!bud) addTulipCore(fr, L, bBase + 0.10);
 }
 
-function addStem(a, ctrl, b, rad, nPts = 2800) {
+function addStem(a, ctrl, b, rad, nPts = 2800, g0 = 0.00, g1 = 0.32) {
   for (let i = 0; i < nPts; i++) {
     const t = rand(), m = 1 - t, th = rnd(0, TAU);
     const cx = m * m * a[0] + 2 * m * t * ctrl[0] + t * t * b[0];
@@ -212,48 +223,51 @@ function addStem(a, ctrl, b, rad, nPts = 2800) {
     const nx = u1[0] * ct + u2[0] * st, ny = u1[1] * ct + u2[1] * st, nz = u1[2] * ct + u2[2] * st;
     const p = [cx + nx * rad, cy + ny * rad, cz + nz * rad];
     const sh = (0.30 + 0.72 * Math.max(0, nx * LIGHT[0] + ny * LIGHT[1] + Math.abs(nz) * LIGHT[2])) * rnd(0.84, 1.15);
-    put(PTS, p, [Math.min(1, 0.22 * sh), Math.min(1, 0.44 * sh), Math.min(1, 0.30 * sh)], Z3, rand(), 0);
+    const gs = g0 + (g1 - g0) * t;
+    const t0 = clamp(t - 0.04, 0, 1), m0 = 1 - t0;
+    const pc = [m0 * m0 * a[0] + 2 * m0 * t0 * ctrl[0] + t0 * t0 * b[0], m0 * m0 * a[1] + 2 * m0 * t0 * ctrl[1] + t0 * t0 * b[1], m0 * m0 * a[2] + 2 * m0 * t0 * ctrl[2] + t0 * t0 * b[2]];
+    put(PTS, p, [Math.min(1, 0.22 * sh), Math.min(1, 0.44 * sh), Math.min(1, 0.30 * sh)], Z3, rand(), 0, pc, gs, 0.08);
     if (i % 35 === 0) surfSamples.push(p);
   }
 }
 
-function addTulipLeaf(origin, axis, az, L) {
+function addTulipLeaf(origin, axis, az, L, gStart = 0.20) {
   const fr = frame(origin, axis);
   addTepal(fr, {
     r0: 0.02 * L, L, W: L * 0.22, az,
     phi0: rnd(0.28, 0.55), a1: rnd(0.55, 0.95), a2: rnd(0.15, 0.45),
     tw: rnd(-0.45, 0.45), bend: rnd(-0.10, 0.10), k: 0.52, ruf: 0.08, fr: 10, ph: rnd(0, TAU),
     wp: 0.65, we: 0.64,
-  }, 'leaf', 5200, 140);
+  }, 'leaf', 5200, 140, null, gStart, 0.22);
 }
 
 const LIGHTS = [];
 function buildScene() {
   const root = [0.04, -2.50, -0.28];
   const blooms = [
-    { c: [-0.46, 0.56, 0.28], a: [-0.14, 0.94, 0.30], L: 0.92, mode: 'red' },
-    { c: [0.62, 0.14, 0.06], a: [0.22, 0.91, 0.34], L: 0.86, mode: 'velvet' },
-    { c: [-0.62, -0.52, 0.04], a: [-0.22, 0.88, 0.40], L: 0.82, mode: 'blush' },
-    { c: [0.26, -0.76, 0.22], a: [0.14, 0.82, 0.55], L: 0.80, mode: 'red' },
+    { c: [-0.46, 0.56, 0.28], a: [-0.14, 0.94, 0.30], L: 0.92, mode: 'red', bStart: 0.44 },
+    { c: [0.62, 0.14, 0.06], a: [0.22, 0.91, 0.34], L: 0.86, mode: 'velvet', bStart: 0.48 },
+    { c: [-0.62, -0.52, 0.04], a: [-0.22, 0.88, 0.40], L: 0.82, mode: 'blush', bStart: 0.52 },
+    { c: [0.26, -0.76, 0.22], a: [0.14, 0.82, 0.55], L: 0.80, mode: 'red', bStart: 0.55 },
   ];
   const buds = [
-    { c: [0.32, 1.04, -0.18], a: [0.16, 0.95, 0.24], L: 0.64, mode: 'red', bud: true },
-    { c: [-0.04, 1.16, -0.28], a: [-0.06, 0.97, 0.22], L: 0.56, mode: 'red', bud: true },
+    { c: [0.32, 1.04, -0.18], a: [0.16, 0.95, 0.24], L: 0.64, mode: 'red', bud: true, bStart: 0.58 },
+    { c: [-0.04, 1.16, -0.28], a: [-0.06, 0.97, 0.22], L: 0.56, mode: 'red', bud: true, bStart: 0.61 },
   ];
   for (const f of [...blooms, ...buds]) {
     const ax = norm(f.a), back = [f.c[0] - ax[0] * 0.75, f.c[1] - ax[1] * 0.75 - 0.30, f.c[2] - ax[2] * 0.75];
-    addStem(f.c, back, root, 0.036, 2800);
+    addStem(root, back, f.c, 0.036, 2800, 0.00, 0.32);
   }
-  addTulipLeaf([0.00, -1.75, -0.22], [-0.22, 0.95, 0.22], 2.75, 1.65);
-  addTulipLeaf([0.08, -1.68, -0.20], [0.24, 0.94, 0.24], 0.35, 1.58);
-  addTulipLeaf([-0.06, -1.42, -0.26], [-0.32, 0.92, 0.22], 3.15, 1.48);
-  addTulipLeaf([0.12, -1.35, -0.24], [0.30, 0.92, 0.24], -0.20, 1.42);
-  addTulipLeaf([0.02, -1.10, -0.32], [0.06, 0.96, 0.28], 1.15, 1.32);
-  addTulipLeaf([-0.04, -1.92, -0.16], [-0.14, 0.94, 0.32], 2.20, 1.38);
+  addTulipLeaf([0.00, -1.75, -0.22], [-0.22, 0.95, 0.22], 2.75, 1.65, 0.16);
+  addTulipLeaf([0.08, -1.68, -0.20], [0.24, 0.94, 0.24], 0.35, 1.58, 0.18);
+  addTulipLeaf([-0.06, -1.42, -0.26], [-0.32, 0.92, 0.22], 3.15, 1.48, 0.21);
+  addTulipLeaf([0.12, -1.35, -0.24], [0.30, 0.92, 0.24], -0.20, 1.42, 0.23);
+  addTulipLeaf([0.02, -1.10, -0.32], [0.06, 0.96, 0.28], 1.15, 1.32, 0.28);
+  addTulipLeaf([-0.04, -1.92, -0.16], [-0.14, 0.94, 0.32], 2.20, 1.38, 0.16);
 
   for (const b of buds) addTulip(b.c, b.a, b.L, b);
   for (const f of blooms) addTulip(f.c, f.a, f.L, f);
-    for (const f of blooms) { const ax = norm(f.a); LIGHTS.push(f.c[0]+ax[0]*f.L*0.48, f.c[1]+ax[1]*f.L*0.48, f.c[2]+ax[2]*f.L*0.48, f.L*0.62); }
+  for (const f of blooms) { const ax = norm(f.a); LIGHTS.push(f.c[0]+ax[0]*f.L*0.48, f.c[1]+ax[1]*f.L*0.48, f.c[2]+ax[2]*f.L*0.48, f.L*0.62); }
   for (const b of buds)   { const ax = norm(b.a); LIGHTS.push(b.c[0]+ax[0]*b.L*0.45, b.c[1]+ax[1]*b.L*0.45, b.c[2]+ax[2]*b.L*0.45, b.L*0.55); }
 
   const bins = new Map(), bh = 0.022;
@@ -265,17 +279,17 @@ function buildScene() {
     const b = surfSamples[row[rand() * row.length | 0]], dx = Math.abs(a[0] - b[0]);
     if (dx < 0.25 || dx > 1.3) continue;
     const z = Math.min(a[2], b[2]) - rnd(0.2, 0.5), g = rnd(0.3, 0.9);
-    const col = [g, g * 0.95, g * 0.90];
-    put(CONN, [a[0], a[1], z], col, Z3, rand(), 0);
-    put(CONN, [b[0], b[1], z], col, Z3, rand(), 0);
+    const col = [g, g * 0.95, g * 0.90], cs = 0.68 + rnd(0, 0.14);
+    put(CONN, [a[0], a[1], z], col, Z3, rand(), 0, [a[0], a[1], z], cs, 0.18);
+    put(CONN, [b[0], b[1], z], col, Z3, rand(), 0, [b[0], b[1], z], cs, 0.18);
     made++;
   }
 }
 buildScene();
 
 const VS = `
-attribute vec3 aPos, aCol, aVec; attribute vec2 aSF;
-uniform mat3 uR; uniform float uT, uF, uAsp, uPs, uAlpha, uBias, uHair, uMode, uIsLine, uCurAmt;
+attribute vec3 aPos, aCol, aVec, aClosed; attribute vec2 aSF, aBloom;
+uniform mat3 uR; uniform float uT, uGrow, uF, uAsp, uPs, uAlpha, uBias, uHair, uMode, uIsLine, uCurAmt;
 uniform vec4 uLights[6]; uniform vec3 uCursor;
 varying vec4 vC;
 vec3 flow(vec3 p, float t){
@@ -286,18 +300,26 @@ vec3 flow(vec3 p, float t){
 }
 void main(){
   float s = aSF.x, tip = aSF.y;
-  vec3 p = aPos;
-  p += 0.044 * flow(p, uT);
-  p += 0.011 * flow(p*3.7 + 4.0, uT*1.9);
-  p += 0.0032 * vec3(sin(uT*2.3 + s*90.0), cos(uT*2.9 + s*70.0), sin(uT*1.7 + s*50.0));
-  vec3 hv = aVec * uHair * (0.7 + 0.5*sin(uT*1.4 + s*40.0));
-  hv += length(aVec) * 0.35 * vec3(sin(uT*2.1 + s*61.0), cos(uT*1.7 + s*47.0), sin(uT*1.3 + s*29.0));
+  float bStart = aBloom.x, bSpan = aBloom.y, spanAbs = max(0.001, abs(bSpan));
+  float unfold = smoothstep(0.0, 1.0, clamp((uGrow - bStart) / spanAbs, 0.0, 1.0));
+  unfold = unfold * unfold * (3.0 - 2.0 * unfold);
+  float appear = bSpan < 0.0
+    ? smoothstep(0.0, 1.0, clamp((uGrow - (bStart - 0.14)) / 0.10, 0.0, 1.0))
+    : smoothstep(0.0, 1.0, clamp((uGrow - bStart) / max(0.04, spanAbs * 0.55), 0.0, 1.0));
+  vec3 baseP = mix(aClosed, aPos, unfold);
+  vec3 p = baseP;
+  float sway = 0.25 + 0.75 * unfold;
+  p += 0.044 * sway * flow(p, uT);
+  p += 0.011 * sway * flow(p*3.7 + 4.0, uT*1.9);
+  p += 0.0032 * sway * vec3(sin(uT*2.3 + s*90.0), cos(uT*2.9 + s*70.0), sin(uT*1.7 + s*50.0));
+  vec3 hv = aVec * uHair * appear * (0.7 + 0.5*sin(uT*1.4 + s*40.0));
+  hv += length(aVec) * 0.35 * appear * vec3(sin(uT*2.1 + s*61.0), cos(uT*1.7 + s*47.0), sin(uT*1.3 + s*29.0));
   p += tip * hv;
   vec3 q = uR * p;
   float w = 6.0 - q.z;
-  gl_Position = vec4(q.x*uF/uAsp, (q.y + 0.16)*uF, (-q.z*0.15 - uBias)*w, w);
-  gl_PointSize = uPs * 6.0 / w;
-  vec3 c = aCol;
+  gl_Position = appear < 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4(q.x*uF/uAsp, (q.y + 0.16)*uF, (-q.z*0.15 - uBias)*w, w);
+  gl_PointSize = uPs * (6.0 / w) * appear;
+  vec3 c = aCol * (0.35 + 0.65 * appear);
   if (uMode > 0.5) {
     float luma = dot(c, vec3(0.299, 0.587, 0.114));
     float isLeaf = smoothstep(0.01, 0.13, c.g - max(c.r, c.b));
@@ -306,13 +328,13 @@ void main(){
     for (int i = 0; i < 6; i++) {
       float r = uLights[i].w;
       if (r <= 0.0) continue;
-      float d = length(aPos - uLights[i].xyz) / r;
+      float d = length(baseP - uLights[i].xyz) / r;
       coreHot = max(coreHot, exp(-d * d * 8.5));
       subSurf = max(subSurf, exp(-d * d * 1.45));
       envSpill += 1.0 / (1.0 + d * d * 1.9);
     }
     envSpill = clamp(envSpill * 0.45, 0.0, 1.0);
-    float cd = length(aPos - uCursor);
+    float cd = length(baseP - uCursor);
     float curL = exp(-cd * cd * 2.8) * uCurAmt;
     float detail = 0.42 + 0.58 * luma;
     if (uMode < 1.5) {
@@ -339,7 +361,7 @@ void main(){
       if (uIsLine > 0.5) c = mix(c, vec3(0.24, 0.66, 0.96), 0.28) * 0.72;
     }
   }
-  vC = vec4(c, uAlpha * (1.0 - 0.45*tip));
+  vC = vec4(c, uAlpha * appear * (1.0 - 0.45*tip));
 }`;
 const FS = `precision mediump float; varying vec4 vC; void main(){ gl_FragColor = vC; }`;
 
@@ -430,7 +452,7 @@ function makeProg(vs, fs, attrs, unifs) {
   for (const n of unifs) u[n] = gl.getUniformLocation(p, n);
   return { p, a, u };
 }
-const mainP = makeProg(VS, FS, ['aPos', 'aCol', 'aVec', 'aSF'], ['uR', 'uT', 'uF', 'uAsp', 'uPs', 'uAlpha', 'uBias', 'uHair', 'uMode', 'uIsLine', 'uLights', 'uCursor', 'uCurAmt']);
+const mainP = makeProg(VS, FS, ['aPos', 'aCol', 'aVec', 'aSF', 'aClosed', 'aBloom'], ['uR', 'uT', 'uGrow', 'uF', 'uAsp', 'uPs', 'uAlpha', 'uBias', 'uHair', 'uMode', 'uIsLine', 'uLights', 'uCursor', 'uCurAmt']);
 const LIGHTS_F32 = new Float32Array(24);
 for (let i = 0; i < Math.min(24, LIGHTS.length); i++) LIGHTS_F32[i] = LIGHTS[i];
 const polP  = makeProg(PVS, PFS, ['aPos', 'aMeta'], ['uR', 'uT', 'uF', 'uAsp', 'uDpr', 'uMode']);
@@ -438,7 +460,7 @@ const brP   = makeProg(QVS, BRIGHT_FS, ['aP'], ['uTex', 'uMode', 'uPulse']);
 const blP   = makeProg(QVS, BLUR_FS, ['aP'], ['uTex', 'uDir']);
 const cpP   = makeProg(QVS, COMP_FS, ['aP'], ['uScene', 'uB1', 'uB2', 'uMode']);
 
-function buf(arr) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); return { b, n: arr.length / 11 }; }
+function buf(arr) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); return { b, n: arr.length / 16 }; }
 const B = { pts: buf(PTS), hair: buf(HAIR), conn: buf(CONN) };
 PTS.length = HAIR.length = CONN.length = surfSamples.length = 0;
 
@@ -495,13 +517,15 @@ gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
 gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
 function bind(o) {
-  gl.bindBuffer(gl.ARRAY_BUFFER, o.b); const S = 44;
-  gl.enableVertexAttribArray(mainP.a.aPos); gl.vertexAttribPointer(mainP.a.aPos, 3, gl.FLOAT, false, S, 0);
-  gl.enableVertexAttribArray(mainP.a.aCol); gl.vertexAttribPointer(mainP.a.aCol, 3, gl.FLOAT, false, S, 12);
-  gl.enableVertexAttribArray(mainP.a.aVec); gl.vertexAttribPointer(mainP.a.aVec, 3, gl.FLOAT, false, S, 24);
-  gl.enableVertexAttribArray(mainP.a.aSF);  gl.vertexAttribPointer(mainP.a.aSF,  2, gl.FLOAT, false, S, 36);
+  gl.bindBuffer(gl.ARRAY_BUFFER, o.b); const S = 64;
+  gl.enableVertexAttribArray(mainP.a.aPos);    gl.vertexAttribPointer(mainP.a.aPos,    3, gl.FLOAT, false, S, 0);
+  gl.enableVertexAttribArray(mainP.a.aCol);    gl.vertexAttribPointer(mainP.a.aCol,    3, gl.FLOAT, false, S, 12);
+  gl.enableVertexAttribArray(mainP.a.aVec);    gl.vertexAttribPointer(mainP.a.aVec,    3, gl.FLOAT, false, S, 24);
+  gl.enableVertexAttribArray(mainP.a.aSF);     gl.vertexAttribPointer(mainP.a.aSF,     2, gl.FLOAT, false, S, 36);
+  gl.enableVertexAttribArray(mainP.a.aClosed); gl.vertexAttribPointer(mainP.a.aClosed, 3, gl.FLOAT, false, S, 44);
+  gl.enableVertexAttribArray(mainP.a.aBloom);  gl.vertexAttribPointer(mainP.a.aBloom,  2, gl.FLOAT, false, S, 56);
 }
-const maxAttr = Math.max(mainP.a.aPos, mainP.a.aCol, mainP.a.aVec, mainP.a.aSF, polP.a.aPos, polP.a.aMeta, 3);
+const maxAttr = Math.max(mainP.a.aPos, mainP.a.aCol, mainP.a.aVec, mainP.a.aSF, mainP.a.aClosed, mainP.a.aBloom, polP.a.aPos, polP.a.aMeta, 5);
 function disableAllAttribs() { for (let i = 0; i <= maxAttr; i++) gl.disableVertexAttribArray(i); }
 function drawQuad(prog) {
   disableAllAttribs();
@@ -588,12 +612,14 @@ function endTouch(e) {
 cv.addEventListener('pointerup', endTouch);
 cv.addEventListener('pointercancel', endTouch);
 addEventListener('pointerleave', () => { mouse.tActive = 0; });
-let paused = false, ctxLost = false, rafId = 0, t = 0, last = performance.now();
+let paused = false, ctxLost = false, rafId = 0, t = 0, growT = 0, last = performance.now();
+const GROW_DUR = 9.0;
 const qGlow = new URLSearchParams(location.search).get('glow');
 let glowMode = qGlow === 'off' ? 0 : qGlow === 'bio' ? 2 : 1; // 0=Off, 1=Natural, 2=Bio
 addEventListener('keydown', e => {
   if (e.key === ' ') { paused = !paused; e.preventDefault(); }
   else if (e.key === 'g' || e.key === 'G') { glowMode = (glowMode + 1) % 3; }
+  else if (e.key === 'r' || e.key === 'R') { growT = 0; paused = false; }
 });
 addEventListener('dblclick', () => { paused = !paused; });
 cv.addEventListener('webglcontextlost', e => { e.preventDefault(); ctxLost = true; cancelAnimationFrame(rafId); rafId = 0; });
@@ -611,10 +637,11 @@ addEventListener('message', e => {
   else if (m.type === 'wind') windScale = Number(m.value) || 1;
   else if (m.type === 'glow') glowMode = m.value === 'off' || m.value === 0 ? 0 : m.value === 'bio' || m.value === 2 ? 2 : 1;
   else if (m.type === 'tilt') { gyro.tx = clamp(Number(m.x) || 0, -1, 1); gyro.ty = clamp(Number(m.y) || 0, -1, 1); }
+  else if (m.type === 'replay') { growT = 0; paused = false; }
   else if (m.type === 'snap') { try { parent.postMessage({ type: 'snap', data: cv.toDataURL('image/png') }, '*'); } catch {} }
 });
 addEventListener('keydown', e => {
-  if (parent !== window && ['ArrowLeft','ArrowRight','1','2','3','4','5','6','h','H','g','G',' '].includes(e.key)) {
+  if (parent !== window && ['ArrowLeft','ArrowRight','1','2','3','4','5','6','h','H','g','G','r','R',' '].includes(e.key)) {
     if (e.key === ' ') e.preventDefault();
     parent.postMessage({ type: 'key', key: e.key }, '*');
   }
@@ -626,7 +653,7 @@ function renderScene(R, asp, uF) {
   gl.depthMask(true);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.uniformMatrix3fv(mainP.u.uR, false, R);
-  gl.uniform1f(mainP.u.uT, t); gl.uniform1f(mainP.u.uAsp, asp);
+  gl.uniform1f(mainP.u.uT, t); gl.uniform1f(mainP.u.uGrow, growT); gl.uniform1f(mainP.u.uAsp, asp);
   gl.uniform1f(mainP.u.uF, uF);
   gl.uniform1f(mainP.u.uPs, Math.max(1.6, Math.min(cv.height, cv.width * 1.2) / 900 * 2.5));
   gl.uniform1f(mainP.u.uHair, 1.0 + 0.45 * Math.sin(t * 0.55));
@@ -677,7 +704,8 @@ function blurPass(src, tmp, dst, step = 1.45) {
 function frameLoop(now) {
   rafId = 0;
   if (document.hidden || ctxLost) return;
-  const dt = Math.min(0.05, (now - last) / 1000); last = now; if (!paused) t += dt * windScale;
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!paused) { t += dt * windScale; if (growT < 1) growT = Math.min(1, growT + dt / GROW_DUR); }
   if (!cv.width || !cv.height) { rafId = requestAnimationFrame(frameLoop); return; }
   const ease = 1 - Math.exp(-5 * dt);
   mouse.x += (mouse.tx - mouse.x) * ease; mouse.y += (mouse.ty - mouse.y) * ease;
