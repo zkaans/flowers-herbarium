@@ -524,34 +524,64 @@ addEventListener('orientationchange', resize);
 resize();
 
 const mouse = { x: 0, y: 0, tx: 0, ty: 0, active: 0, tActive: 0 };
-const drag = { down: false, id: -1, lx: 0, ly: 0, yaw: 0, pitch: 0, tYaw: 0, tPitch: 0 };
+const touch = { down: false, id: -1, sx: 0, sy: 0, x: 0, y: 0, tx: 0, ty: 0 };
+const gyro  = { x: 0, y: 0, tx: 0, ty: 0, started: false, baseG: null, baseB: null };
+function onOrient(e) {
+  if (e.gamma == null || e.beta == null) return;
+  const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  let gx = e.gamma, gy = e.beta;
+  if (ang === 90) { const tmp = gx; gx = gy; gy = -tmp; }
+  else if (ang === -90 || ang === 270) { const tmp = gx; gx = -gy; gy = tmp; }
+  if (gyro.baseG === null) { gyro.baseG = gx; gyro.baseB = gy; }
+  gyro.tx = clamp((gx - gyro.baseG) / 26, -1, 1);
+  gyro.ty = clamp((gy - gyro.baseB) / 26, -1, 1);
+}
+function startMotion() {
+  if (gyro.started || !('DeviceOrientationEvent' in window)) return;
+  if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+    DeviceOrientationEvent.requestPermission().then(res => {
+      if (res === 'granted') { gyro.started = true; addEventListener('deviceorientation', onOrient); }
+    }).catch(() => {});
+  } else {
+    gyro.started = true; addEventListener('deviceorientation', onOrient);
+  }
+}
+if ('DeviceOrientationEvent' in window && typeof DeviceOrientationEvent.requestPermission !== 'function') startMotion();
+
 cv.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
 cv.addEventListener('pointerdown', e => {
   if (!W || !H) return;
-  drag.down = true; drag.id = e.pointerId; drag.lx = e.clientX; drag.ly = e.clientY;
-  try { cv.setPointerCapture(e.pointerId); } catch {}
-  mouse.tx = e.clientX / W * 2 - 1; mouse.ty = e.clientY / H * 2 - 1; mouse.tActive = 1;
+  if (e.pointerType === 'touch') {
+    startMotion();
+    touch.down = true; touch.id = e.pointerId; touch.sx = e.clientX; touch.sy = e.clientY;
+    try { cv.setPointerCapture(e.pointerId); } catch {}
+    mouse.tActive = 0;
+  } else {
+    mouse.tx = e.clientX / W * 2 - 1; mouse.ty = e.clientY / H * 2 - 1; mouse.tActive = 1;
+  }
 });
 cv.addEventListener('pointermove', e => {
   if (!W || !H) return;
-  mouse.tx = e.clientX / W * 2 - 1; mouse.ty = e.clientY / H * 2 - 1;
-  if (e.pointerType !== 'touch' || drag.down) mouse.tActive = 1;
-  if (drag.down && e.pointerId === drag.id) {
-    const s = Math.min(W, H) || 1;
-    drag.tYaw += (e.clientX - drag.lx) / s * 2.8;
-    drag.tPitch = clamp(drag.tPitch + (e.clientY - drag.ly) / s * 1.8, -0.85, 0.85);
-    drag.lx = e.clientX; drag.ly = e.clientY;
+  if (e.pointerType === 'touch') {
+    mouse.tActive = 0;
+    if (touch.down && e.pointerId === touch.id) {
+      const s = Math.min(W, H) * 0.36 || 1;
+      touch.tx = clamp((e.clientX - touch.sx) / s, -1, 1);
+      touch.ty = clamp((e.clientY - touch.sy) / s, -1, 1);
+    }
+  } else if (!isCoarse) {
+    mouse.tx = e.clientX / W * 2 - 1; mouse.ty = e.clientY / H * 2 - 1; mouse.tActive = 1;
   }
 });
-function endDrag(e) {
-  if (drag.down && e.pointerId === drag.id) {
-    drag.down = false; drag.id = -1;
+function endTouch(e) {
+  if (touch.down && e.pointerId === touch.id) {
+    touch.down = false; touch.id = -1; touch.tx = 0; touch.ty = 0;
     try { cv.releasePointerCapture(e.pointerId); } catch {}
   }
   if (e.pointerType === 'touch') mouse.tActive = 0;
 }
-cv.addEventListener('pointerup', endDrag);
-cv.addEventListener('pointercancel', endDrag);
+cv.addEventListener('pointerup', endTouch);
+cv.addEventListener('pointercancel', endTouch);
 addEventListener('pointerleave', () => { mouse.tActive = 0; });
 let paused = false, ctxLost = false, rafId = 0, t = 0, last = performance.now();
 const qGlow = new URLSearchParams(location.search).get('glow');
@@ -575,6 +605,7 @@ addEventListener('message', e => {
   if (m.type === 'pause') paused = !!m.value;
   else if (m.type === 'wind') windScale = Number(m.value) || 1;
   else if (m.type === 'glow') glowMode = m.value === 'off' || m.value === 0 ? 0 : m.value === 'bio' || m.value === 2 ? 2 : 1;
+  else if (m.type === 'tilt') { gyro.tx = clamp(Number(m.x) || 0, -1, 1); gyro.ty = clamp(Number(m.y) || 0, -1, 1); }
   else if (m.type === 'snap') { try { parent.postMessage({ type: 'snap', data: cv.toDataURL('image/png') }, '*'); } catch {} }
 });
 addEventListener('keydown', e => {
@@ -598,7 +629,7 @@ function renderScene(R, asp, uF) {
   gl.uniform4fv(mainP.u.uLights, LIGHTS_F32);
   const cx3 = mouse.x * 1.45, cy3 = -mouse.y * 1.45 - 0.14, cz3 = 0.55;
   gl.uniform3f(mainP.u.uCursor, R[0]*cx3 + R[1]*cy3 + R[2]*cz3, R[3]*cx3 + R[4]*cy3 + R[5]*cz3, R[6]*cx3 + R[7]*cy3 + R[8]*cz3);
-  gl.uniform1f(mainP.u.uCurAmt, mouse.active);
+  gl.uniform1f(mainP.u.uCurAmt, isCoarse ? 0.0 : mouse.active);
 
   gl.disable(gl.BLEND); gl.depthMask(true);
   gl.uniform1f(mainP.u.uAlpha, 1); gl.uniform1f(mainP.u.uBias, 0); gl.uniform1f(mainP.u.uIsLine, 0);
@@ -645,11 +676,13 @@ function frameLoop(now) {
   if (!cv.width || !cv.height) { rafId = requestAnimationFrame(frameLoop); return; }
   const ease = 1 - Math.exp(-5 * dt);
   mouse.x += (mouse.tx - mouse.x) * ease; mouse.y += (mouse.ty - mouse.y) * ease;
-  mouse.active += (mouse.tActive - mouse.active) * (1 - Math.exp(-3.5 * dt));
-  drag.yaw += (drag.tYaw - drag.yaw) * ease; drag.pitch += (drag.tPitch - drag.pitch) * ease;
-  const hScale = isCoarse ? 0 : 1;
-  const ay = Math.sin(t * 0.23) * 0.10 + drag.yaw + mouse.x * 0.28 * hScale;
-  const ax = Math.sin(t * 0.17 + 1) * 0.04 + drag.pitch + mouse.y * 0.16 * hScale;
+  mouse.active += ((isCoarse ? 0 : mouse.tActive) - mouse.active) * (1 - Math.exp(-3.5 * dt));
+  touch.x += (touch.tx - touch.x) * ease; touch.y += (touch.ty - touch.y) * ease;
+  gyro.x  += (gyro.tx  - gyro.x)  * ease; gyro.y  += (gyro.ty  - gyro.y)  * ease;
+  const combX = clamp((isCoarse ? 0 : mouse.x) + gyro.x + touch.x, -1.15, 1.15);
+  const combY = clamp((isCoarse ? 0 : mouse.y) + gyro.y + touch.y, -1.15, 1.15);
+  const ay = Math.sin(t * 0.23) * 0.10 + combX * 0.30;
+  const ax = Math.sin(t * 0.17 + 1) * 0.04 + combY * 0.18;
   const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
   const R = [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy];
   const asp = cv.width / cv.height;

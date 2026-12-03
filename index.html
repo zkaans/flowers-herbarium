@@ -206,7 +206,7 @@
 </head>
 <body>
 
-<iframe id="stage" title="3D Botanik Sahnesi" allow="autoplay"></iframe>
+<iframe id="stage" title="3D Botanik Sahnesi" allow="autoplay; gyroscope; accelerometer"></iframe>
 
 <div class="gift-banner chrome" id="giftBanner" hidden role="status">
   <blockquote id="giftText"></blockquote>
@@ -471,6 +471,36 @@
     giftBanner.hidden = false;
   }
   selectScene(initialIdx, false);
+
+  // Device orientation (gyroscope) bridge for mobile tilt
+  let motionStarted = false, baseG = null, baseB = null;
+  function onOrient(e) {
+    if (e.gamma == null || e.beta == null) return;
+    const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+    let gx = e.gamma, gy = e.beta;
+    if (ang === 90) { const tmp = gx; gx = gy; gy = -tmp; }
+    else if (ang === -90 || ang === 270) { const tmp = gx; gx = -gy; gy = tmp; }
+    if (baseG === null) { baseG = gx; baseB = gy; }
+    const tx = Math.max(-1, Math.min(1, (gx - baseG) / 26));
+    const ty = Math.max(-1, Math.min(1, (gy - baseB) / 26));
+    postToStage({ type: 'tilt', x: tx, y: ty });
+  }
+  function startMotion() {
+    if (motionStarted || !('DeviceOrientationEvent' in window)) return;
+    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+      DeviceOrientationEvent.requestPermission().then(res => {
+        if (res === 'granted') { motionStarted = true; addEventListener('deviceorientation', onOrient); }
+      }).catch(() => {});
+    } else {
+      motionStarted = true;
+      addEventListener('deviceorientation', onOrient);
+    }
+  }
+  if ('DeviceOrientationEvent' in window && typeof DeviceOrientationEvent.requestPermission !== 'function') {
+    startMotion();
+  } else {
+    addEventListener('pointerdown', startMotion, { once: true });
+  }
 })();
 </script>
 </body>
