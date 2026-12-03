@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Herbarium — 3D Botanik Sergisi</title>
+<meta name="description" content="Prosedürel 3D WebGL çiçek koleksiyonu: Karışık Buket, Şakayık, Zambak, Anastasia ve Lale.">
+<meta name="theme-color" content="#000000">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #000000;
+    --fg: #f4efe6;
+    --fg-muted: rgba(244, 239, 230, 0.68);
+    --surface: rgba(12, 11, 10, 0.72);
+    --surface-strong: rgba(18, 17, 15, 0.88);
+    --border: rgba(244, 239, 230, 0.14);
+    --border-active: rgba(244, 239, 230, 0.34);
+    --active-bg: rgba(244, 239, 230, 0.11);
+    --serif: 'Cormorant Garamond', Georgia, serif;
+    --sans: 'Inter', system-ui, -apple-system, sans-serif;
+    --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  ::selection { background: rgba(244, 239, 230, 0.22); color: var(--fg); }
+  html, body {
+    margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font-family: var(--sans); overflow: hidden; overscroll-behavior: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Full-bleed WebGL stage */
+  #stage {
+    position: fixed; inset: 0; width: 100%; height: 100%; border: 0;
+    background: #000; opacity: 0; transition: opacity 420ms var(--ease);
+  }
+  #stage.ready { opacity: 1; }
+
+  /* Chrome visibility toggle */
+  .chrome { transition: opacity 320ms var(--ease), transform 320ms var(--ease); }
+  body.ui-hidden .chrome { opacity: 0; pointer-events: none; transform: translateY(6px); }
+
+  /* Subtle botanical specimen plaque (bottom-left) */
+  .specimen {
+    position: fixed; left: 28px; bottom: calc(88px + env(safe-area-inset-bottom));
+    z-index: 10; pointer-events: none; max-width: min(360px, 78vw);
+  }
+  .specimen h1 {
+    margin: 0; font-family: var(--serif); font-weight: 400;
+    font-size: clamp(1.75rem, 3.2vw, 2.5rem); line-height: 1.05;
+    letter-spacing: -0.015em; color: var(--fg);
+    text-shadow: 0 2px 18px rgba(0, 0, 0, 0.85);
+  }
+  .specimen p {
+    margin: 4px 0 0; font-family: var(--serif); font-style: italic;
+    font-size: clamp(0.95rem, 1.5vw, 1.12rem); color: var(--fg-muted);
+    letter-spacing: 0.01em; text-shadow: 0 1px 12px rgba(0, 0, 0, 0.85);
+  }
+
+  /* Incoming Gift Note banner (top-center) */
+  .gift-banner {
+    position: fixed; top: calc(24px + env(safe-area-inset-top)); left: 50%;
+    transform: translateX(-50%); z-index: 12;
+    max-width: min(520px, calc(100vw - 32px));
+    padding: 14px 40px 14px 20px; border-radius: 14px;
+    background: var(--surface); border: 1px solid var(--border);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+    text-align: center;
+  }
+  .gift-banner[hidden] { display: none; }
+  .gift-banner blockquote {
+    margin: 0; font-family: var(--serif); font-style: italic;
+    font-size: clamp(1.1rem, 2.2vw, 1.38rem); line-height: 1.35; color: var(--fg);
+  }
+  .gift-banner .gift-from {
+    margin-top: 6px; font-size: 0.78rem; letter-spacing: 0.04em; color: var(--fg-muted);
+  }
+  .gift-close {
+    position: absolute; top: 8px; right: 8px; width: 28px; height: 28px;
+    border: 0; border-radius: 999px; background: transparent; color: var(--fg-muted);
+    display: grid; place-items: center; cursor: pointer;
+  }
+  .gift-close:hover { color: var(--fg); background: var(--active-bg); }
+
+  /* Floating Gallery Dock (bottom-center) */
+  .dock-wrap {
+    position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom));
+    transform: translateX(-50%); z-index: 15;
+    max-width: calc(100vw - 24px);
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+  }
+  .dock {
+    display: flex; align-items: center; gap: 4px;
+    padding: 5px; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--border);
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.6);
+    overflow-x: auto; max-width: 100%; scrollbar-width: none;
+  }
+  .dock::-webkit-scrollbar { display: none; }
+
+  .tab {
+    appearance: none; border: 1px solid transparent; background: transparent;
+    color: var(--fg-muted); font-family: var(--sans); font-size: 0.82rem; font-weight: 400;
+    padding: 8px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+    transition: color 180ms var(--ease), background 180ms var(--ease), border-color 180ms var(--ease);
+  }
+  .tab:hover { color: var(--fg); }
+  .tab[aria-selected="true"] {
+    color: var(--fg); font-weight: 500;
+    background: var(--active-bg); border-color: var(--border-active);
+  }
+
+  .sep {
+    width: 1px; height: 18px; background: var(--border); margin: 0 4px; flex: 0 0 auto;
+  }
+
+  .icon-btn {
+    appearance: none; border: 1px solid transparent; background: transparent;
+    color: var(--fg-muted); height: 34px; min-width: 34px; padding: 0 8px;
+    border-radius: 999px; cursor: pointer; display: inline-flex;
+    align-items: center; justify-content: center; gap: 5px;
+    font-family: var(--sans); font-size: 0.76rem; font-variant-numeric: tabular-nums;
+    transition: color 180ms var(--ease), background 180ms var(--ease), border-color 180ms var(--ease);
+  }
+  .icon-btn:hover { color: var(--fg); background: var(--active-bg); }
+  .icon-btn[aria-pressed="true"] {
+    color: var(--fg); background: var(--active-bg); border-color: var(--border-active);
+  }
+  .icon-btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+
+  button:focus-visible, input:focus-visible {
+    outline: 1.5px solid var(--fg); outline-offset: 2px;
+  }
+
+  /* Inline Gift Composer Popover */
+  .popover {
+    width: min(360px, calc(100vw - 24px));
+    padding: 14px; border-radius: 16px;
+    background: var(--surface-strong); border: 1px solid var(--border);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.7);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .popover[hidden] { display: none; }
+  .popover-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+  }
+  .popover-title {
+    font-family: var(--serif); font-size: 1.15rem; font-weight: 400; color: var(--fg);
+  }
+  .popover-sub { font-size: 0.75rem; color: var(--fg-muted); }
+  .field {
+    width: 100%; padding: 9px 12px; border-radius: 10px;
+    border: 1px solid var(--border); background: rgba(255, 255, 255, 0.04);
+    color: var(--fg); font-family: var(--sans); font-size: 0.84rem;
+  }
+  .field::placeholder { color: rgba(244, 239, 230, 0.45); }
+  .popover-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+  .btn-primary {
+    appearance: none; border: 1px solid var(--border-active); background: var(--fg);
+    color: #090909; font-family: var(--sans); font-size: 0.8rem; font-weight: 500;
+    padding: 8px 14px; border-radius: 999px; cursor: pointer;
+    transition: opacity 160ms var(--ease);
+  }
+  .btn-primary:hover { opacity: 0.9; }
+  .status-msg { font-size: 0.76rem; color: var(--fg-muted); margin-right: auto; }
+
+  /* Subtle UI restore pill when UI is hidden */
+  .restore-btn {
+    position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom));
+    z-index: 20; opacity: 0; pointer-events: none;
+    background: var(--surface); border: 1px solid var(--border);
+    color: var(--fg-muted); padding: 7px 12px; border-radius: 999px;
+    font-size: 0.76rem; cursor: pointer; backdrop-filter: blur(12px);
+    transition: opacity 240ms var(--ease), color 180ms var(--ease);
+  }
+  body.ui-hidden .restore-btn { opacity: 0.55; pointer-events: auto; }
+  body.ui-hidden .restore-btn:hover { opacity: 1; color: var(--fg); }
+
+  @media (max-width: 640px) {
+    .specimen { left: 16px; bottom: calc(82px + env(safe-area-inset-bottom)); }
+    .tab { padding: 7px 11px; font-size: 0.78rem; }
+    .icon-btn { height: 32px; min-width: 32px; padding: 0 7px; }
+  }
+</style>
+</head>
+<body>
+
+<iframe id="stage" title="3D Botanik Sahnesi" allow="autoplay"></iframe>
+
+<div class="gift-banner chrome" id="giftBanner" hidden role="status">
+  <blockquote id="giftText"></blockquote>
+  <div class="gift-from" id="giftFrom"></div>
+  <button class="gift-close" id="giftClose" aria-label="Notu kapat">
+    <svg width="14" height="14" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+  </button>
+</div>
+
+<header class="specimen chrome" aria-live="polite">
+  <h1 id="specName">Karışık Buket</h1>
+  <p id="specLatin">Paeonia · Lilium · Chrysanthemum · Tulipa</p>
+</header>
+
+<div class="dock-wrap chrome">
+  <form class="popover" id="giftPopover" hidden>
+    <div class="popover-head">
+      <span class="popover-title">Hediye Bağlantısı</span>
+      <span class="popover-sub" id="giftFlowerLabel">Karışık Buket</span>
+    </div>
+    <input class="field" id="noteInput" type="text" maxlength="140" placeholder="Kısa notun (örn. İyi ki varsın)" autocomplete="off">
+    <input class="field" id="fromInput" type="text" maxlength="40" placeholder="Gönderen (isteğe bağlı)" autocomplete="off">
+    <div class="popover-actions">
+      <span class="status-msg" id="copyStatus"></span>
+      <button type="submit" class="btn-primary">Bağlantıyı Kopyala</button>
+    </div>
+  </form>
+
+  <nav class="dock" aria-label="Çiçek seçici ve kontroller">
+    <div role="tablist" style="display:flex;gap:3px" id="tabs"></div>
+    <span class="sep" aria-hidden="true"></span>
+    <button class="icon-btn" id="btnPause" aria-label="Duraklat veya oynat" title="Duraklat (Space)" aria-pressed="false">
+      <svg id="iconPause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+      <svg id="iconPlay" viewBox="0 0 24 24" style="display:none"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+    </button>
+    <button class="icon-btn" id="btnWind" aria-label="Rüzgar hızı" title="Rüzgar hızı">
+      <svg viewBox="0 0 24 24"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></svg>
+      <span id="windLabel">1×</span>
+    </button>
+    <button class="icon-btn" id="btnGift" aria-label="Hediye notu oluştur" title="Hediye linki oluştur" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+    </button>
+    <button class="icon-btn" id="btnSnap" aria-label="PNG indir" title="PNG ekran görüntüsü indir">
+      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+    </button>
+    <button class="icon-btn" id="btnHide" aria-label="Arayüzü gizle" title="Arayüzü gizle (H)">
+      <svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+    </button>
+  </nav>
+</div>
+
+<button class="restore-btn" id="btnRestore" aria-label="Arayüzü göster">Arayüz (H)</button>
+
+<script>
+(() => {
+  const SCENES = [
+    { id: 'bouquet', name: 'Buket', title: 'Karışık Buket', latin: 'Paeonia · Lilium · Chrysanthemum · Tulipa', src: 'scenes/bouquet.html' },
+    { id: 'peony', name: 'Şakayık', title: 'Şakayık', latin: 'Paeonia lactiflora', src: 'scenes/peony.html' },
+    { id: 'lily', name: 'Zambak', title: 'Zambak', latin: 'Lilium orientalis', src: 'scenes/lily.html' },
+    { id: 'anastasia', name: 'Anastasia', title: 'Anastasia', latin: "Chrysanthemum 'Anastasia'", src: 'scenes/anastasia.html' },
+    { id: 'tulip', name: 'Lale', title: 'Lale', latin: 'Tulipa gesneriana', src: 'scenes/tulip.html' },
+  ];
+
+  const WINDS = [1, 1.8, 0.4];
+  let windIdx = 0, paused = false, activeIdx = 0;
+
+  const stage = document.getElementById('stage');
+  const tabsEl = document.getElementById('tabs');
+  const specName = document.getElementById('specName');
+  const specLatin = document.getElementById('specLatin');
+  const btnPause = document.getElementById('btnPause');
+  const iconPause = document.getElementById('iconPause');
+  const iconPlay = document.getElementById('iconPlay');
+  const btnWind = document.getElementById('btnWind');
+  const windLabel = document.getElementById('windLabel');
+  const btnGift = document.getElementById('btnGift');
+  const giftPopover = document.getElementById('giftPopover');
+  const giftFlowerLabel = document.getElementById('giftFlowerLabel');
+  const noteInput = document.getElementById('noteInput');
+  const fromInput = document.getElementById('fromInput');
+  const copyStatus = document.getElementById('copyStatus');
+  const giftBanner = document.getElementById('giftBanner');
+  const giftText = document.getElementById('giftText');
+  const giftFrom = document.getElementById('giftFrom');
+  const btnSnap = document.getElementById('btnSnap');
+  const btnHide = document.getElementById('btnHide');
+  const btnRestore = document.getElementById('btnRestore');
+
+  const tabBtns = SCENES.map((s, idx) => {
+    const b = document.createElement('button');
+    b.className = 'tab';
+    b.role = 'tab';
+    b.textContent = s.name;
+    b.setAttribute('aria-selected', 'false');
+    b.addEventListener('click', () => selectScene(idx));
+    tabsEl.appendChild(b);
+    return b;
+  });
+
+  function postToStage(msg) {
+    try { stage.contentWindow?.postMessage(msg, '*'); } catch {}
+  }
+
+  function syncControls() {
+    postToStage({ type: 'pause', value: paused });
+    postToStage({ type: 'wind', value: WINDS[windIdx] });
+  }
+
+  function selectScene(idx, pushUrl = true) {
+    activeIdx = (idx + SCENES.length) % SCENES.length;
+    const s = SCENES[activeIdx];
+    tabBtns.forEach((b, i) => b.setAttribute('aria-selected', String(i === activeIdx)));
+    specName.textContent = s.title;
+    specLatin.textContent = s.latin;
+    giftFlowerLabel.textContent = s.title;
+    document.title = `${s.title} — Herbarium`;
+    stage.classList.remove('ready');
+    stage.src = s.src;
+    if (pushUrl) {
+      const url = new URL(location.href);
+      url.searchParams.delete('flower');
+      url.hash = s.id;
+      history.replaceState(null, '', url);
+    }
+  }
+
+  stage.addEventListener('load', () => {
+    syncControls();
+    requestAnimationFrame(() => stage.classList.add('ready'));
+  });
+
+  function togglePause() {
+    paused = !paused;
+    btnPause.setAttribute('aria-pressed', String(paused));
+    iconPause.style.display = paused ? 'none' : '';
+    iconPlay.style.display = paused ? '' : 'none';
+    postToStage({ type: 'pause', value: paused });
+  }
+
+  function cycleWind() {
+    windIdx = (windIdx + 1) % WINDS.length;
+    windLabel.textContent = WINDS[windIdx] + '×';
+    postToStage({ type: 'wind', value: WINDS[windIdx] });
+  }
+
+  function toggleUI() {
+    document.body.classList.toggle('ui-hidden');
+    if (document.body.classList.contains('ui-hidden')) {
+      giftPopover.hidden = true;
+      btnGift.setAttribute('aria-pressed', 'false');
+    }
+  }
+
+  btnPause.addEventListener('click', togglePause);
+  btnWind.addEventListener('click', cycleWind);
+  btnHide.addEventListener('click', toggleUI);
+  btnRestore.addEventListener('click', toggleUI);
+
+  btnSnap.addEventListener('click', () => postToStage({ type: 'snap' }));
+
+  btnGift.addEventListener('click', () => {
+    const open = giftPopover.hidden;
+    giftPopover.hidden = !open;
+    btnGift.setAttribute('aria-pressed', String(open));
+    copyStatus.textContent = '';
+    if (open) noteInput.focus();
+  });
+
+  giftPopover.addEventListener('submit', async e => {
+    e.preventDefault();
+    const url = new URL(location.href);
+    url.hash = '';
+    url.searchParams.set('flower', SCENES[activeIdx].id);
+    const note = noteInput.value.trim();
+    const from = fromInput.value.trim();
+    if (note) url.searchParams.set('note', note); else url.searchParams.delete('note');
+    if (from) url.searchParams.set('from', from); else url.searchParams.delete('from');
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      copyStatus.textContent = 'Bağlantı kopyalandı';
+    } catch {
+      copyStatus.textContent = url.toString();
+    }
+  });
+
+  document.getElementById('giftClose').addEventListener('click', () => { giftBanner.hidden = true; });
+
+  function handleKey(key) {
+    if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+    if (key === ' ') togglePause();
+    else if (key === 'h' || key === 'H') toggleUI();
+    else if (key === 'ArrowRight') selectScene(activeIdx + 1);
+    else if (key === 'ArrowLeft') selectScene(activeIdx - 1);
+    else if (key >= '1' && key <= '5') selectScene(Number(key) - 1);
+    else if (key === 'Escape' && !giftPopover.hidden) {
+      giftPopover.hidden = true; btnGift.setAttribute('aria-pressed', 'false');
+    }
+  }
+
+  addEventListener('keydown', e => {
+    if (e.key === ' ' && document.activeElement?.tagName !== 'INPUT') e.preventDefault();
+    handleKey(e.key);
+  });
+
+  addEventListener('message', e => {
+    const m = e.data; if (!m || typeof m !== 'object') return;
+    if (m.type === 'key') handleKey(m.key);
+    else if (m.type === 'snap' && m.data) {
+      const a = document.createElement('a');
+      a.href = m.data;
+      a.download = `${SCENES[activeIdx].id}-herbarium.png`;
+      a.click();
+    }
+  });
+
+  // Initial deep-link + gift note check
+  const params = new URLSearchParams(location.search);
+  const targetId = (params.get('flower') || location.hash.replace('#', '')).toLowerCase();
+  const initialIdx = Math.max(0, SCENES.findIndex(s => s.id === targetId));
+  const incomingNote = params.get('note');
+  if (incomingNote) {
+    giftText.textContent = `“${incomingNote.slice(0, 140)}”`;
+    const from = params.get('from');
+    giftFrom.textContent = from ? `— ${from.slice(0, 40)}` : '';
+    giftBanner.hidden = false;
+  }
+  selectScene(initialIdx, false);
+})();
+</script>
+</body>
+</html>
