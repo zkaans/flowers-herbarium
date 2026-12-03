@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lily Point-Lines</title>
 <style>
-  html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none}
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:none}
   canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
 </style>
 </head>
@@ -227,6 +227,7 @@ function addStem(a, ctrl, b, rad) {
   }
 }
 
+const LIGHTS = [];
 function buildScene() {
   const root = [0.12, -2.5, -0.35];
   const F = [
@@ -248,6 +249,7 @@ function buildScene() {
   addBud(bud.c, bud.a, bud.L);
   addLily(wilt.c, wilt.a, wilt.L, { wilt: true, n: 9000 });
   for (const f of F) addLily(f.c, f.a, f.L);
+    for (const f of [...F, wilt]) { const ax = norm(f.a); LIGHTS.push(f.c[0]+ax[0]*f.L*0.22, f.c[1]+ax[1]*f.L*0.22, f.c[2]+ax[2]*f.L*0.22, f.L*0.66); }
 
   const bins = new Map(), bh = 0.022;
   surfSamples.forEach((p, i) => { const k = Math.floor(p[1] / bh); if (!bins.has(k)) bins.set(k, []); bins.get(k).push(i); });
@@ -268,7 +270,8 @@ buildScene();
 
 const VS = `
 attribute vec3 aPos, aCol, aVec; attribute vec2 aSF;
-uniform mat3 uR; uniform float uT, uF, uAsp, uPs, uAlpha, uBias, uHair;
+uniform mat3 uR; uniform float uT, uF, uAsp, uPs, uAlpha, uBias, uHair, uMode, uIsLine, uCurAmt;
+uniform vec4 uLights[6]; uniform vec3 uCursor;
 varying vec4 vC;
 vec3 flow(vec3 p, float t){
   return vec3(
@@ -279,60 +282,286 @@ vec3 flow(vec3 p, float t){
 void main(){
   float s = aSF.x, tip = aSF.y;
   vec3 p = aPos;
-  p += 0.045 * flow(p, uT);                                   // slow breathing wobble
-  p += 0.012 * flow(p*3.7 + 4.0, uT*1.9);                     // finer ripple over the surface
-  p += 0.0035 * vec3(sin(uT*2.3 + s*90.0), cos(uT*2.9 + s*70.0), sin(uT*1.7 + s*50.0));  // grain shimmer
+  p += 0.044 * flow(p, uT);
+  p += 0.011 * flow(p*3.7 + 4.0, uT*1.9);
+  p += 0.0032 * vec3(sin(uT*2.3 + s*90.0), cos(uT*2.9 + s*70.0), sin(uT*1.7 + s*50.0));
   vec3 hv = aVec * uHair * (0.7 + 0.5*sin(uT*1.4 + s*40.0));
-  hv += length(aVec) * 0.4 * vec3(sin(uT*2.1 + s*61.0), cos(uT*1.7 + s*47.0), sin(uT*1.3 + s*29.0));
+  hv += length(aVec) * 0.35 * vec3(sin(uT*2.1 + s*61.0), cos(uT*1.7 + s*47.0), sin(uT*1.3 + s*29.0));
   p += tip * hv;
   vec3 q = uR * p;
   float w = 6.0 - q.z;
   gl_Position = vec4(q.x*uF/uAsp, (q.y + 0.22)*uF, (-q.z*0.15 - uBias)*w, w);
   gl_PointSize = uPs * 6.0 / w;
-  vC = vec4(aCol, uAlpha * (1.0 - 0.45*tip));
+  vec3 c = aCol;
+  if (uMode > 0.5) {
+    float luma = dot(c, vec3(0.299, 0.587, 0.114));
+    float isLeaf = smoothstep(0.01, 0.13, c.g - max(c.r, c.b));
+    float pulse = 0.90 + 0.10 * sin(uT * 1.15 + p.y * 0.7);
+    float coreHot = 0.0, subSurf = 0.0, envSpill = 0.0;
+    for (int i = 0; i < 6; i++) {
+      float r = uLights[i].w;
+      if (r <= 0.0) continue;
+      float d = length(aPos - uLights[i].xyz) / r;
+      coreHot = max(coreHot, exp(-d * d * 8.5));
+      subSurf = max(subSurf, exp(-d * d * 1.45));
+      envSpill += 1.0 / (1.0 + d * d * 1.9);
+    }
+    envSpill = clamp(envSpill * 0.45, 0.0, 1.0);
+    float cd = length(aPos - uCursor);
+    float curL = exp(-cd * cd * 2.2) * uCurAmt;
+    float detail = 0.42 + 0.58 * luma;
+    if (uMode < 1.5) {
+      // Hybrid Night Lantern: dark twilight ambient + rich amber 3D core radiating into flower's own color
+      vec3 ambPetal = c * vec3(0.20, 0.24, 0.40);
+      vec3 litPetal = c * (0.88 * subSurf * pulse);
+      vec3 coreCol = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.78, 0.26), coreHot) * (0.55 + 0.45 * detail);
+      vec3 petalCol = mix(ambPetal + litPetal, coreCol * (1.08 * pulse), coreHot * 0.74 * (1.0 - 0.55 * uIsLine));
+      petalCol += (c * 0.55 + vec3(0.30, 0.16, 0.04)) * curL * 0.72;
+      vec3 leafCol = c * vec3(0.14, 0.22, 0.30) + c * vec3(1.18, 0.84, 0.52) * (envSpill * 0.58 * pulse + curL * 0.80);
+      c = mix(petalCol, leafCol, isLeaf);
+      if (uIsLine > 0.5) c *= 0.65;
+    } else {
+      // Bioluminescent Night Lantern: dark UV abyss + coral-gold 3D core mixed cleanly into electric cyan-violet petals
+      vec3 leafCol = vec3(0.01, 0.08, 0.15) * (0.35 + 0.95 * luma) + vec3(0.06, 0.26, 0.42) * (envSpill * 0.62 * pulse + curL * 0.85);
+      vec3 ambBio = vec3(0.05, 0.02, 0.18) * (0.45 + 0.75 * luma);
+      vec3 midBio = vec3(0.16, 0.32, 0.94);
+      vec3 rimBio = vec3(0.32, 0.84, 1.00);
+      vec3 radBio = ambBio + mix(midBio, rimBio, smoothstep(0.45, 0.95, luma)) * (0.24 + 0.78 * subSurf) * detail * pulse;
+      vec3 coreBio = mix(vec3(1.0, 0.22, 0.38), vec3(1.0, 0.76, 0.20), coreHot) * (0.55 + 0.55 * detail) * pulse;
+      vec3 petalCol = mix(radBio, coreBio, coreHot * 0.86 * (1.0 - 0.55 * uIsLine));
+      petalCol += vec3(0.24, 0.74, 1.0) * curL * 0.65;
+      c = mix(petalCol, leafCol, isLeaf);
+      if (uIsLine > 0.5) c = mix(c, vec3(0.24, 0.66, 0.96), 0.28) * 0.72;
+    }
+  }
+  vC = vec4(c, uAlpha * (1.0 - 0.45*tip));
 }`;
 const FS = `precision mediump float; varying vec4 vC; void main(){ gl_FragColor = vC; }`;
+
+// Floating luminous pollen / bokeh particles
+const PVS = `
+attribute vec3 aPos; attribute vec3 aMeta;
+uniform mat3 uR; uniform float uT, uF, uAsp, uDpr, uMode;
+varying float vAlpha, vKind;
+void main(){
+  float seed = aMeta.x, spd = aMeta.y, sz = aMeta.z;
+  vec3 p = aPos;
+  p.y = mod(p.y + uT * spd + 1.7, 3.6) - 1.7;
+  p.x += sin(uT * 0.55 + seed * 31.0) * 0.16;
+  p.z += cos(uT * 0.48 + seed * 23.0) * 0.14;
+  vec3 q = uR * p;
+  float w = 6.0 - q.z;
+  gl_Position = vec4(q.x*uF/uAsp, (q.y + 0.22)*uF, (-q.z*0.15)*w, w);
+  float tw = 0.55 + 0.45 * sin(uT * (1.1 + spd * 4.0) + seed * 60.0);
+  float edgeFade = smoothstep(-1.7, -1.15, p.y) * smoothstep(1.9, 1.25, p.y);
+  gl_PointSize = sz * uDpr * (6.0 / w);
+  vAlpha = tw * edgeFade * (sz > 9.0 ? 0.42 : 0.92);
+  vKind = seed;
+}`;
+const PFS = `
+precision mediump float;
+uniform float uMode;
+varying float vAlpha, vKind;
+void main(){
+  vec2 d = gl_PointCoord - 0.5;
+  float r2 = dot(d, d);
+  if (r2 > 0.25) discard;
+  float g = exp(-r2 * 14.0) * 0.90 + smoothstep(0.25, 0.03, r2) * 0.35;
+  vec3 col = uMode > 1.5
+    ? mix(vec3(0.38, 0.90, 1.0), vec3(0.95, 0.48, 1.0), fract(vKind * 7.3))
+    : mix(vec3(1.0, 0.80, 0.38), vec3(1.0, 0.56, 0.34), fract(vKind * 5.7));
+  gl_FragColor = vec4(col, g * vAlpha);
+}`;
+
+// Post-process fullscreen quad shaders (bright-pass, separable Gaussian blur, composite)
+const QVS = `attribute vec2 aP; varying vec2 vUv; void main(){ vUv = aP * 0.5 + 0.5; gl_Position = vec4(aP, 0.0, 1.0); }`;
+const BRIGHT_FS = `
+precision mediump float;
+uniform sampler2D uTex; uniform float uMode, uPulse;
+varying vec2 vUv;
+void main(){
+  vec3 c = texture2D(uTex, vUv).rgb;
+  float luma = dot(c, vec3(0.299, 0.587, 0.114));
+  float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+  float thresh = uMode > 1.5 ? 0.20 : 0.28;
+  float knee = smoothstep(thresh, 0.96, luma + sat * 0.22);
+  vec3 tint = uMode > 1.5 ? vec3(0.95, 1.02, 1.18) : vec3(1.12, 0.94, 0.82);
+  gl_FragColor = vec4(c * tint * knee * uPulse, 1.0);
+}`;
+const BLUR_FS = `
+precision mediump float;
+uniform sampler2D uTex; uniform vec2 uDir;
+varying vec2 vUv;
+void main(){
+  vec3 s = texture2D(uTex, vUv).rgb * 0.227027;
+  s += (texture2D(uTex, vUv + uDir * 1.384615).rgb + texture2D(uTex, vUv - uDir * 1.384615).rgb) * 0.316216;
+  s += (texture2D(uTex, vUv + uDir * 3.230769).rgb + texture2D(uTex, vUv - uDir * 3.230769).rgb) * 0.070270;
+  gl_FragColor = vec4(s, 1.0);
+}`;
+const COMP_FS = `
+precision mediump float;
+uniform sampler2D uScene, uB1, uB2; uniform float uMode;
+varying vec2 vUv;
+void main(){
+  vec3 base = texture2D(uScene, vUv).rgb;
+  vec3 b1 = texture2D(uB1, vUv).rgb;
+  vec3 b2 = texture2D(uB2, vUv).rgb;
+  float w1 = uMode > 1.5 ? 0.62 : 0.52;
+  float w2 = uMode > 1.5 ? 0.95 : 0.82;
+  vec3 bloom = b1 * w1 + b2 * w2;
+  // Screen-weighted add: lush wide halo over night darks, zero white clipping in bright cores
+  vec3 col = base + bloom * (1.0 - base * 0.58);
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
 function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
-const prog = gl.createProgram();
-gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
-gl.linkProgram(prog);
-if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-gl.useProgram(prog);
-const loc = {}; for (const n of ['aPos', 'aCol', 'aVec', 'aSF']) loc[n] = gl.getAttribLocation(prog, n);
-const U = {}; for (const n of ['uR', 'uT', 'uF', 'uAsp', 'uPs', 'uAlpha', 'uBias', 'uHair']) U[n] = gl.getUniformLocation(prog, n);
+function makeProg(vs, fs, attrs, unifs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const a = {}, u = {};
+  for (const n of attrs) a[n] = gl.getAttribLocation(p, n);
+  for (const n of unifs) u[n] = gl.getUniformLocation(p, n);
+  return { p, a, u };
+}
+const mainP = makeProg(VS, FS, ['aPos', 'aCol', 'aVec', 'aSF'], ['uR', 'uT', 'uF', 'uAsp', 'uPs', 'uAlpha', 'uBias', 'uHair', 'uMode', 'uIsLine', 'uLights', 'uCursor', 'uCurAmt']);
+const LIGHTS_F32 = new Float32Array(24);
+for (let i = 0; i < Math.min(24, LIGHTS.length); i++) LIGHTS_F32[i] = LIGHTS[i];
+const polP  = makeProg(PVS, PFS, ['aPos', 'aMeta'], ['uR', 'uT', 'uF', 'uAsp', 'uDpr', 'uMode']);
+const brP   = makeProg(QVS, BRIGHT_FS, ['aP'], ['uTex', 'uMode', 'uPulse']);
+const blP   = makeProg(QVS, BLUR_FS, ['aP'], ['uTex', 'uDir']);
+const cpP   = makeProg(QVS, COMP_FS, ['aP'], ['uScene', 'uB1', 'uB2', 'uMode']);
 
 function buf(arr) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); return { b, n: arr.length / 11 }; }
 const B = { pts: buf(PTS), hair: buf(HAIR), conn: buf(CONN) };
 PTS.length = HAIR.length = CONN.length = surfSamples.length = 0;
+
+// Build floating luminous pollen/bokeh buffer
+const POL = [];
+for (let i = 0; i < 115; i++) {
+  const big = i < 18;
+  POL.push(rnd(-1.65, 1.65), rnd(-1.7, 1.9), rnd(-1.15, 0.95), rand(), big ? rnd(0.035, 0.075) : rnd(0.06, 0.14), big ? rnd(12, 24) : rnd(2.8, 6.2));
+}
+const polBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, polBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(POL), gl.STATIC_DRAW);
+const polCount = POL.length / 6;
+POL.length = 0;
+
+const quadBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+
+// Offscreen FBOs for multi-pass bloom
+function makeRT(withDepth) {
+  const fb = gl.createFramebuffer(), tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  let rb = null;
+  if (withDepth) {
+    rb = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { fb, tex, rb, w: 0, h: 0 };
+}
+function sizeRT(rt, w, h) {
+  w = Math.max(2, w | 0); h = Math.max(2, h | 0);
+  if (rt.w === w && rt.h === h) return;
+  rt.w = w; rt.h = h;
+  gl.bindTexture(gl.TEXTURE_2D, rt.tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  if (rt.rb) {
+    gl.bindRenderbuffer(gl.RENDERBUFFER, rt.rb);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+  }
+}
+const rtScene = makeRT(true), rtB1A = makeRT(false), rtB1B = makeRT(false), rtB2A = makeRT(false), rtB2B = makeRT(false);
+
 gl.clearColor(0, 0, 0, 1);
 gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
 gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
 function bind(o) {
   gl.bindBuffer(gl.ARRAY_BUFFER, o.b); const S = 44;
-  gl.enableVertexAttribArray(loc.aPos); gl.vertexAttribPointer(loc.aPos, 3, gl.FLOAT, false, S, 0);
-  gl.enableVertexAttribArray(loc.aCol); gl.vertexAttribPointer(loc.aCol, 3, gl.FLOAT, false, S, 12);
-  gl.enableVertexAttribArray(loc.aVec); gl.vertexAttribPointer(loc.aVec, 3, gl.FLOAT, false, S, 24);
-  gl.enableVertexAttribArray(loc.aSF); gl.vertexAttribPointer(loc.aSF, 2, gl.FLOAT, false, S, 36);
+  gl.enableVertexAttribArray(mainP.a.aPos); gl.vertexAttribPointer(mainP.a.aPos, 3, gl.FLOAT, false, S, 0);
+  gl.enableVertexAttribArray(mainP.a.aCol); gl.vertexAttribPointer(mainP.a.aCol, 3, gl.FLOAT, false, S, 12);
+  gl.enableVertexAttribArray(mainP.a.aVec); gl.vertexAttribPointer(mainP.a.aVec, 3, gl.FLOAT, false, S, 24);
+  gl.enableVertexAttribArray(mainP.a.aSF);  gl.vertexAttribPointer(mainP.a.aSF,  2, gl.FLOAT, false, S, 36);
+}
+const maxAttr = Math.max(mainP.a.aPos, mainP.a.aCol, mainP.a.aVec, mainP.a.aSF, polP.a.aPos, polP.a.aMeta, 3);
+function disableAllAttribs() { for (let i = 0; i <= maxAttr; i++) gl.disableVertexAttribArray(i); }
+function drawQuad(prog) {
+  disableAllAttribs();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.enableVertexAttribArray(prog.a.aP);
+  gl.vertexAttribPointer(prog.a.aP, 2, gl.FLOAT, false, 0, 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
+const isCoarse = matchMedia('(pointer: coarse)').matches;
 let W, H, DPR;
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = innerWidth; H = innerHeight; cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  const d1 = isCoarse ? 3 : 2, d2 = isCoarse ? 6 : 4;
+  sizeRT(rtScene, cv.width, cv.height);
+  sizeRT(rtB1A, Math.floor(cv.width / d1), Math.floor(cv.height / d1));
+  sizeRT(rtB1B, Math.floor(cv.width / d1), Math.floor(cv.height / d1));
+  sizeRT(rtB2A, Math.floor(cv.width / d2), Math.floor(cv.height / d2));
+  sizeRT(rtB2B, Math.floor(cv.width / d2), Math.floor(cv.height / d2));
   gl.viewport(0, 0, cv.width, cv.height);
 }
 addEventListener('resize', resize);
 addEventListener('orientationchange', resize);
 resize();
 
-const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
-function onPointer(e) { if (!W || !H) return; mouse.tx = e.clientX / W * 2 - 1; mouse.ty = e.clientY / H * 2 - 1; }
-addEventListener('pointerdown', onPointer);
-addEventListener('pointermove', onPointer);
+const mouse = { x: 0, y: 0, tx: 0, ty: 0, active: 0, tActive: 0 };
+const drag = { down: false, id: -1, lx: 0, ly: 0, yaw: 0, pitch: 0, tYaw: 0, tPitch: 0 };
+cv.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+cv.addEventListener('pointerdown', e => {
+  if (!W || !H) return;
+  drag.down = true; drag.id = e.pointerId; drag.lx = e.clientX; drag.ly = e.clientY;
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  mouse.tx = e.clientX / W * 2 - 1; mouse.ty = e.clientY / H * 2 - 1; mouse.tActive = 1;
+});
+cv.addEventListener('pointermove', e => {
+  if (!W || !H) return;
+  mouse.tx = e.clientX / W * 2 - 1; mouse.ty = e.clientY / H * 2 - 1;
+  if (e.pointerType !== 'touch' || drag.down) mouse.tActive = 1;
+  if (drag.down && e.pointerId === drag.id) {
+    const s = Math.min(W, H) || 1;
+    drag.tYaw += (e.clientX - drag.lx) / s * 2.8;
+    drag.tPitch = clamp(drag.tPitch + (e.clientY - drag.ly) / s * 1.8, -0.85, 0.85);
+    drag.lx = e.clientX; drag.ly = e.clientY;
+  }
+});
+function endDrag(e) {
+  if (drag.down && e.pointerId === drag.id) {
+    drag.down = false; drag.id = -1;
+    try { cv.releasePointerCapture(e.pointerId); } catch {}
+  }
+  if (e.pointerType === 'touch') mouse.tActive = 0;
+}
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
+addEventListener('pointerleave', () => { mouse.tActive = 0; });
 let paused = false, ctxLost = false, rafId = 0, t = 0, last = performance.now();
-addEventListener('keydown', e => { if (e.key === ' ') { paused = !paused; e.preventDefault(); } });
+const qGlow = new URLSearchParams(location.search).get('glow');
+let glowMode = qGlow === 'off' ? 0 : qGlow === 'bio' ? 2 : 1; // 0=Off, 1=Natural, 2=Bio
+addEventListener('keydown', e => {
+  if (e.key === ' ') { paused = !paused; e.preventDefault(); }
+  else if (e.key === 'g' || e.key === 'G') { glowMode = (glowMode + 1) % 3; }
+});
 addEventListener('dblclick', () => { paused = !paused; });
-cv.addEventListener('webglcontextlost', e => { e.preventDefault(); ctxLost = true; cancelAnimationFrame(rafId); });
+cv.addEventListener('webglcontextlost', e => { e.preventDefault(); ctxLost = true; cancelAnimationFrame(rafId); rafId = 0; });
 cv.addEventListener('webglcontextrestored', () => { location.reload(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { cancelAnimationFrame(rafId); rafId = 0; }
@@ -345,44 +574,120 @@ addEventListener('message', e => {
   const m = e.data; if (!m || typeof m !== 'object') return;
   if (m.type === 'pause') paused = !!m.value;
   else if (m.type === 'wind') windScale = Number(m.value) || 1;
+  else if (m.type === 'glow') glowMode = m.value === 'off' || m.value === 0 ? 0 : m.value === 'bio' || m.value === 2 ? 2 : 1;
   else if (m.type === 'snap') { try { parent.postMessage({ type: 'snap', data: cv.toDataURL('image/png') }, '*'); } catch {} }
 });
 addEventListener('keydown', e => {
-  if (parent !== window && ['ArrowLeft','ArrowRight','1','2','3','4','5','h','H',' '].includes(e.key)) {
+  if (parent !== window && ['ArrowLeft','ArrowRight','1','2','3','4','5','h','H','g','G',' '].includes(e.key)) {
     if (e.key === ' ') e.preventDefault();
     parent.postMessage({ type: 'key', key: e.key }, '*');
   }
 });
+
+function renderScene(R, asp, uF) {
+  gl.useProgram(mainP.p);
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthMask(true);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix3fv(mainP.u.uR, false, R);
+  gl.uniform1f(mainP.u.uT, t); gl.uniform1f(mainP.u.uAsp, asp);
+  gl.uniform1f(mainP.u.uF, uF);
+  gl.uniform1f(mainP.u.uPs, Math.max(1.6, Math.min(cv.height, cv.width * 1.2) / 900 * 2.5));
+  gl.uniform1f(mainP.u.uHair, 1.0 + 0.45 * Math.sin(t * 0.55));
+  gl.uniform1f(mainP.u.uMode, glowMode);
+  gl.uniform4fv(mainP.u.uLights, LIGHTS_F32);
+  const cx3 = mouse.x * 1.45, cy3 = -mouse.y * 1.45 - 0.14, cz3 = 0.55;
+  gl.uniform3f(mainP.u.uCursor, R[0]*cx3 + R[1]*cy3 + R[2]*cz3, R[3]*cx3 + R[4]*cy3 + R[5]*cz3, R[6]*cx3 + R[7]*cy3 + R[8]*cz3);
+  gl.uniform1f(mainP.u.uCurAmt, mouse.active);
+
+  gl.disable(gl.BLEND); gl.depthMask(true);
+  gl.uniform1f(mainP.u.uAlpha, 1); gl.uniform1f(mainP.u.uBias, 0); gl.uniform1f(mainP.u.uIsLine, 0);
+  bind(B.pts); gl.drawArrays(gl.POINTS, 0, B.pts.n);
+
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+  gl.uniform1f(mainP.u.uAlpha, 0.2); gl.uniform1f(mainP.u.uIsLine, 1);
+  bind(B.conn); gl.drawArrays(gl.LINES, 0, B.conn.n);
+  gl.uniform1f(mainP.u.uAlpha, 0.7); gl.uniform1f(mainP.u.uBias, 0.004);
+  bind(B.hair); gl.drawArrays(gl.LINES, 0, B.hair.n);
+
+  if (glowMode > 0) {
+    disableAllAttribs();
+    gl.useProgram(polP.p);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    gl.uniformMatrix3fv(polP.u.uR, false, R);
+    gl.uniform1f(polP.u.uT, t); gl.uniform1f(polP.u.uF, uF);
+    gl.uniform1f(polP.u.uAsp, asp); gl.uniform1f(polP.u.uDpr, DPR);
+    gl.uniform1f(polP.u.uMode, glowMode);
+    gl.bindBuffer(gl.ARRAY_BUFFER, polBuf);
+    gl.enableVertexAttribArray(polP.a.aPos);  gl.vertexAttribPointer(polP.a.aPos,  3, gl.FLOAT, false, 24, 0);
+    gl.enableVertexAttribArray(polP.a.aMeta); gl.vertexAttribPointer(polP.a.aMeta, 3, gl.FLOAT, false, 24, 12);
+    gl.drawArrays(gl.POINTS, 0, polCount);
+  }
+}
+
+function blurPass(src, tmp, dst, step = 1.45) {
+  gl.useProgram(blP.p);
+  gl.activeTexture(gl.TEXTURE0); gl.uniform1i(blP.u.uTex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, tmp.fb); gl.viewport(0, 0, tmp.w, tmp.h);
+  gl.bindTexture(gl.TEXTURE_2D, src.tex);
+  gl.uniform2f(blP.u.uDir, step / tmp.w, 0);
+  drawQuad(blP);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb); gl.viewport(0, 0, dst.w, dst.h);
+  gl.bindTexture(gl.TEXTURE_2D, tmp.tex);
+  gl.uniform2f(blP.u.uDir, 0, step / dst.h);
+  drawQuad(blP);
+}
 
 function frameLoop(now) {
   rafId = 0;
   if (document.hidden || ctxLost) return;
   const dt = Math.min(0.05, (now - last) / 1000); last = now; if (!paused) t += dt * windScale;
   if (!cv.width || !cv.height) { rafId = requestAnimationFrame(frameLoop); return; }
-  const ease = 1 - Math.exp(-3 * dt);
+  const ease = 1 - Math.exp(-5 * dt);
   mouse.x += (mouse.tx - mouse.x) * ease; mouse.y += (mouse.ty - mouse.y) * ease;
-  const ay = Math.sin(t * 0.23) * 0.10 + mouse.x * 0.28, ax = Math.sin(t * 0.17 + 1) * 0.04 + mouse.y * 0.16;
+  mouse.active += (mouse.tActive - mouse.active) * (1 - Math.exp(-3.5 * dt));
+  drag.yaw += (drag.tYaw - drag.yaw) * ease; drag.pitch += (drag.tPitch - drag.pitch) * ease;
+  const hScale = isCoarse ? 0 : 1;
+  const ay = Math.sin(t * 0.23) * 0.10 + drag.yaw + mouse.x * 0.28 * hScale;
+  const ax = Math.sin(t * 0.17 + 1) * 0.04 + drag.pitch + mouse.y * 0.16 * hScale;
   const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
-  // R = Rx * Ry  (column-major)
   const R = [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy];
   const asp = cv.width / cv.height;
-  gl.depthMask(true);   // must be on, or the depth buffer is never cleared
-  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  gl.uniformMatrix3fv(U.uR, false, R);
-  gl.uniform1f(U.uT, t); gl.uniform1f(U.uAsp, asp);
-  gl.uniform1f(U.uF, Math.min(6 / 2.0, 6 * asp / 1.8));
-  gl.uniform1f(U.uPs, Math.max(1.6, Math.min(cv.height, cv.width * 1.2) / 900 * 2.5));
-  gl.uniform1f(U.uHair, 1.0 + 0.45 * Math.sin(t * 0.55));
+  const uF = Math.min(6 / 2.0, 6 * asp / 1.8);
 
-  gl.disable(gl.BLEND); gl.depthMask(true);
-  gl.uniform1f(U.uAlpha, 1); gl.uniform1f(U.uBias, 0);
-  bind(B.pts); gl.drawArrays(gl.POINTS, 0, B.pts.n);
+  if (glowMode === 0) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, cv.width, cv.height);
+    renderScene(R, asp, uF);
+  } else {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rtScene.fb);
+    gl.viewport(0, 0, rtScene.w, rtScene.h);
+    renderScene(R, asp, uF);
 
-  gl.enable(gl.BLEND); gl.depthMask(false);
-  gl.uniform1f(U.uAlpha, 0.2);
-  bind(B.conn); gl.drawArrays(gl.LINES, 0, B.conn.n);
-  gl.uniform1f(U.uAlpha, 0.7); gl.uniform1f(U.uBias, 0.004);
-  bind(B.hair); gl.drawArrays(gl.LINES, 0, B.hair.n);
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+    // Bright-pass into half-res
+    gl.useProgram(brP.p);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rtB1A.fb); gl.viewport(0, 0, rtB1A.w, rtB1A.h);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, rtScene.tex);
+    gl.uniform1i(brP.u.uTex, 0);
+    gl.uniform1f(brP.u.uMode, glowMode);
+    gl.uniform1f(brP.u.uPulse, 0.90 + 0.10 * Math.sin(t * 1.15));
+    drawQuad(brP);
+
+    // 2-level separable Gaussian bloom (half-res + wide quarter-res)
+    blurPass(rtB1A, rtB1B, rtB1A, 1.45);
+    blurPass(rtB1A, rtB2B, rtB2A, 1.85);
+    blurPass(rtB2A, rtB2B, rtB2A, 2.35);
+
+    // Composite to screen
+    gl.useProgram(cpP.p);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, rtScene.tex); gl.uniform1i(cpP.u.uScene, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, rtB1A.tex);   gl.uniform1i(cpP.u.uB1, 1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, rtB2A.tex);   gl.uniform1i(cpP.u.uB2, 2);
+    gl.uniform1f(cpP.u.uMode, glowMode);
+    drawQuad(cpP);
+  }
   rafId = requestAnimationFrame(frameLoop);
 }
 rafId = requestAnimationFrame(frameLoop);

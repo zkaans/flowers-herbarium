@@ -40,13 +40,14 @@
   html, body {
     margin: 0; height: 100%; background: var(--bg); color: var(--fg);
     font-family: var(--sans); overflow: hidden; overscroll-behavior: none;
-    -webkit-font-smoothing: antialiased;
+    touch-action: none; -webkit-font-smoothing: antialiased;
   }
 
   /* Full-bleed WebGL stage */
   #stage {
     position: fixed; inset: 0; width: 100%; height: 100%; border: 0;
     background: #000; opacity: 0; transition: opacity 420ms var(--ease);
+    touch-action: none;
   }
   #stage.ready { opacity: 1; }
 
@@ -110,7 +111,7 @@
     background: var(--surface); border: 1px solid var(--border);
     backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
     box-shadow: 0 10px 32px rgba(0, 0, 0, 0.6);
-    overflow-x: auto; max-width: 100%; scrollbar-width: none;
+    overflow-x: auto; max-width: 100%; scrollbar-width: none; touch-action: pan-x;
   }
   .dock::-webkit-scrollbar { display: none; }
 
@@ -143,6 +144,9 @@
     color: var(--fg); background: var(--active-bg); border-color: var(--border-active);
   }
   .icon-btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+  .glow-dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; background: rgba(244,239,230,0.35); transition: background 200ms var(--ease), box-shadow 200ms var(--ease); }
+  .icon-btn[data-glow="natural"] .glow-dot { background: #ffb84d; box-shadow: 0 0 8px #ff9d2e; }
+  .icon-btn[data-glow="bio"] .glow-dot { background: #4de0ff; box-shadow: 0 0 8px #38c4ff; }
 
   button:focus-visible, input:focus-visible {
     outline: 1.5px solid var(--fg); outline-offset: 2px;
@@ -238,6 +242,10 @@
       <svg id="iconPause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
       <svg id="iconPlay" viewBox="0 0 24 24" style="display:none"><polygon points="6 4 20 12 6 20 6 4"/></svg>
     </button>
+    <button class="icon-btn" id="btnGlow" data-glow="natural" aria-label="Işık modu: Doğal" title="Işık modu: Doğal / Biyo / Kapalı (G)" aria-pressed="true">
+      <svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/></svg>
+      <span class="glow-dot" aria-hidden="true"></span>
+    </button>
     <button class="icon-btn" id="btnWind" aria-label="Rüzgar hızı" title="Rüzgar hızı">
       <svg viewBox="0 0 24 24"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></svg>
       <span id="windLabel">1×</span>
@@ -267,7 +275,13 @@
   ];
 
   const WINDS = [1, 1.8, 0.4];
-  let windIdx = 0, paused = false, activeIdx = 0;
+  const GLOWS = [
+    { id: 'natural', label: 'Doğal' },
+    { id: 'bio', label: 'Biyo' },
+    { id: 'off', label: 'Kapalı' },
+  ];
+  const initGlowParam = new URLSearchParams(location.search).get('glow');
+  let windIdx = 0, glowIdx = Math.max(0, GLOWS.findIndex(g => g.id === initGlowParam)), paused = false, activeIdx = 0;
 
   const stage = document.getElementById('stage');
   const tabsEl = document.getElementById('tabs');
@@ -276,6 +290,7 @@
   const btnPause = document.getElementById('btnPause');
   const iconPause = document.getElementById('iconPause');
   const iconPlay = document.getElementById('iconPlay');
+  const btnGlow = document.getElementById('btnGlow');
   const btnWind = document.getElementById('btnWind');
   const windLabel = document.getElementById('windLabel');
   const btnGift = document.getElementById('btnGift');
@@ -306,9 +321,18 @@
     try { stage.contentWindow?.postMessage(msg, '*'); } catch {}
   }
 
+  function updateGlowBtn() {
+    const g = GLOWS[glowIdx];
+    btnGlow.dataset.glow = g.id;
+    btnGlow.setAttribute('aria-pressed', String(g.id !== 'off'));
+    btnGlow.setAttribute('aria-label', `Işık modu: ${g.label}`);
+    btnGlow.title = `Işık modu: ${g.label} (G)`;
+  }
+
   function syncControls() {
     postToStage({ type: 'pause', value: paused });
     postToStage({ type: 'wind', value: WINDS[windIdx] });
+    postToStage({ type: 'glow', value: GLOWS[glowIdx].id });
   }
 
   function selectScene(idx, pushUrl = true) {
@@ -343,6 +367,12 @@
     postToStage({ type: 'pause', value: paused });
   }
 
+  function cycleGlow() {
+    glowIdx = (glowIdx + 1) % GLOWS.length;
+    updateGlowBtn();
+    postToStage({ type: 'glow', value: GLOWS[glowIdx].id });
+  }
+
   function cycleWind() {
     windIdx = (windIdx + 1) % WINDS.length;
     windLabel.textContent = WINDS[windIdx] + '×';
@@ -357,7 +387,9 @@
     }
   }
 
+  updateGlowBtn();
   btnPause.addEventListener('click', togglePause);
+  btnGlow.addEventListener('click', cycleGlow);
   btnWind.addEventListener('click', cycleWind);
   btnHide.addEventListener('click', toggleUI);
   btnRestore.addEventListener('click', toggleUI);
@@ -400,6 +432,7 @@
   function handleKey(key) {
     if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
     if (key === ' ') togglePause();
+    else if (key === 'g' || key === 'G') cycleGlow();
     else if (key === 'h' || key === 'H') toggleUI();
     else if (key === 'ArrowRight') selectScene(activeIdx + 1);
     else if (key === 'ArrowLeft') selectScene(activeIdx - 1);
